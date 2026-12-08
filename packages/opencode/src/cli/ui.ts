@@ -2,7 +2,7 @@ import { EOL } from "os"
 import { Schema } from "effect"
 
 // 品牌常量与 tui/src/brand.ts 保持同步（原 opencode 方块字 wordmark 已移除）。
-export const BRAND_NAME = "SudoDebugger"
+export const BRAND_NAME = "AgentTUI"
 export const BRAND_VERSION = "0.1.0"
 
 export class CancelledError extends Schema.TaggedErrorClass<CancelledError>()("UICancelledError", {}) {}

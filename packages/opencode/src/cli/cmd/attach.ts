@@ -1,17 +1,14 @@
 import { cmd } from "./cmd"
 import { UI } from "@/cli/ui"
-import { errorMessage } from "@opencode-ai/tui/util/error"
-import { validateSession } from "../tui/validate-session"
-import { ServerAuth } from "@/server/auth"
 
 export const AttachCommand = cmd({
   command: "attach <url>",
-  describe: "attach to a running opencode server",
+  describe: "attach to a direct NDJSON backend (url is a placeholder, http://t32.direct convention)",
   builder: (yargs) =>
     yargs
       .positional("url", {
         type: "string",
-        describe: "http://localhost:4096",
+        describe: "http://t32.direct (virtual address, intercepted by the in-process fetch)",
         demandOption: true,
       })
       .option("dir", {
@@ -31,42 +28,8 @@ export const AttachCommand = cmd({
       .option("fork", {
         type: "boolean",
         describe: "fork the session when continuing (use with --continue or --session)",
-      })
-      .option("password", {
-        alias: ["p"],
-        type: "string",
-        describe: "basic auth password (defaults to OPENCODE_SERVER_PASSWORD)",
-      })
-      .option("username", {
-        alias: ["u"],
-        type: "string",
-        describe: "basic auth username (defaults to OPENCODE_SERVER_USERNAME or 'opencode')",
-      })
-      .option("mini", {
-        type: "boolean",
-        describe: "start the minimal interactive interface",
-        default: false,
-      })
-      .option("replay", {
-        type: "boolean",
-        hidden: true,
-      })
-      .option("no-replay", {
-        type: "boolean",
-        describe: "disable mini session history replay on resume and after resize",
-      })
-      .option("replay-limit", {
-        type: "number",
-        describe: "cap visible mini replay to the newest N messages",
       }),
   handler: async (args) => {
-    if (args.replay === true) {
-      UI.error("--replay is not supported; replay is enabled by default")
-      process.exitCode = 1
-      return
-    }
-    const noReplay = args.replay === false || args.noReplay === true
-
     const directory = (() => {
       if (!args.dir) return undefined
       try {
@@ -78,17 +41,17 @@ export const AttachCommand = cmd({
       }
     })()
 
-    // T32 直连模式：`trace32-tui`（bun src/index.ts）设了 T32_DIRECT_BACKEND=1。
-    // 不走 HTTP+SSE —— 由 cli/tui/direct.ts spawn Python 直连后端，把 stdout
-    // NDJSON 事件接成 `events`、内存 fetch（REST 语义走同一对管道）都注入 TUI。
-    // `attach <url>` 的 positional url 只是占位，真实端点以内存 fetch 为准。
+    // 直连模式：launcher（agent-tui）设 T32_DIRECT_BACKEND=1 走 cli/tui/direct.ts，
+    // spawn 直连后端，把 stdout NDJSON 事件接成 `events`、内存 fetch（REST 语义走
+    // 同一对管道）都注入 TUI。`attach <url>` 的 positional url 只是占位，真实端点
+    // 以内存 fetch 为准（HTTP attach / mini 分支已随服务端裁剪移除）。
     if (process.env.T32_DIRECT_BACKEND === "1") {
       const { createDirectTransport } = await import("../tui/direct")
       const transport = await createDirectTransport()
       const { TuiConfig } = await import("@/config/tui")
       const { Effect } = await import("effect")
       const { run } = await import("../tui/layer")
-      const { createLegacyTuiPluginHost } = await import("@/plugin/tui/runtime")
+      const { createLegacyTuiPluginHost } = await import("../tui/plugin-host")
       const config = await TuiConfig.get()
       try {
         await Effect.runPromise(
@@ -112,71 +75,11 @@ export const AttachCommand = cmd({
       return
     }
 
-    if (args.mini) {
-      const { runMini } = await import("./run")
-      await runMini({
-        attach: args.url,
-        directory,
-        password: args.password,
-        username: args.username,
-        continue: args.continue,
-        session: args.session,
-        fork: args.fork,
-        replay: noReplay ? false : undefined,
-        replayLimit: args.replayLimit,
-      })
-      return
-    }
-
-    const unsupported = [
-      ["--no-replay", noReplay],
-      ["--replay-limit", args.replayLimit !== undefined],
-    ].find((entry) => entry[1])?.[0]
-    if (unsupported) {
-      UI.error(`${unsupported} requires --mini`)
-      process.exitCode = 1
-      return
-    }
-
-    const { TuiConfig } = await import("@/config/tui")
-    if (args.fork && !args.continue && !args.session) {
-      UI.error("--fork requires --continue or --session")
-      process.exitCode = 1
-      return
-    }
-
-    const headers = ServerAuth.headers({ password: args.password, username: args.username })
-    const config = await TuiConfig.get()
-
-    try {
-      await validateSession({
-        url: args.url,
-        sessionID: args.session,
-        directory,
-        headers,
-      })
-    } catch (error) {
-      UI.error(errorMessage(error))
-      process.exitCode = 1
-      return
-    }
-
-    const { Effect } = await import("effect")
-    const { run } = await import("../tui/layer")
-    const { createLegacyTuiPluginHost } = await import("@/plugin/tui/runtime")
-    await Effect.runPromise(
-      run({
-        url: args.url,
-        config,
-        pluginHost: createLegacyTuiPluginHost(),
-        args: {
-          continue: args.continue,
-          sessionID: args.session,
-          fork: args.fork,
-        },
-        directory,
-        headers,
-      }),
+    // Without T32_DIRECT_BACKEND=1 this host has no HTTP/SSE branch to take —
+    // fail loudly instead of silently exiting.
+    UI.error(
+      "attach only supports direct mode (the launcher injects T32_DIRECT_BACKEND=1); HTTP attach was removed with the server-side cut",
     )
+    process.exitCode = 1
   },
 })

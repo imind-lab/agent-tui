@@ -7,7 +7,7 @@
 //     stdin，应答从 stdout 的 `rest_reply` 帧回来，包成标准 Response 交给 SDK。
 //     后端不监听任何端口，全程同一对管道。
 //
-// 后端是 bun 进程直接 spawn 的子进程：launcher（trace32-tui）只负责设好环境
+// 后端是 bun 进程直接 spawn 的子进程：launcher（agent-tui）只负责设好环境
 // 变量并 exec bun，真正的后端生命周期归这里 —— 干净、Windows 下没有跨进程
 // 传句柄的问题。
 
@@ -47,7 +47,7 @@ export async function createDirectTransport(): Promise<DirectTransport> {
   // 混写）；与后端 session_log 共用同一目录约定。
   const logPath = path.join(
     process.env.TRACE32_LOG_DIR
-      || path.join(process.env.USERPROFILE ?? homedir(), ".trace32-agent", "logs"),
+      || path.join(process.env.USERPROFILE ?? homedir(), ".agent-tui", "logs"),
     "direct.log",
   )
   let errStream: ReturnType<typeof createWriteStream> | undefined
