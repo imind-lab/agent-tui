@@ -1,15 +1,10 @@
 import { Schema } from "effect"
-import {
-  AbsolutePath,
-  DateTimeUtcFromMillis,
-  NonNegativeInt,
-  optional,
-  PositiveInt,
-  RelativePath,
-  statics,
-} from "@opencode-ai/schema/schema"
 
-export { AbsolutePath, DateTimeUtcFromMillis, NonNegativeInt, optional, PositiveInt, RelativePath, statics }
+// Fork trim (agent-tui): upstream re-exports AbsolutePath/PositiveInt/&c.
+// schema primitives from the `@opencode-ai/schema` package. That package is
+// removed in this fork and nothing in the retained host imports these values
+// (the only retained importer, opencode/src/config/parse.ts, uses the local
+// DeepMutable type via `import type`, which is erased at runtime).
 
 /**
  * Strip `readonly` from a nested type. Stand-in for `effect`'s `Types.DeepMutable`

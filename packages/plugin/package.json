@@ -10,21 +10,13 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./tool": "./src/tool.ts",
-    "./tui": "./src/tui.ts",
-    "./v2/effect": "./src/v2/effect/index.ts",
-    "./v2/effect/integration": "./src/v2/effect/integration.ts",
-    "./v2/effect/plugin": "./src/v2/effect/plugin.ts",
-    "./v2/promise": "./src/v2/promise/index.ts"
+    "./tui": "./src/tui.ts"
   },
   "files": [
     "dist"
   ],
   "dependencies": {
-    "@ai-sdk/provider": "3.0.8",
-    "@opencode-ai/sdk": "workspace:*",
-    "effect": "catalog:",
-    "zod": "catalog:"
+    "@opencode-ai/sdk": "workspace:*"
   },
   "peerDependencies": {
     "@opentui/core": ">=0.4.5",
