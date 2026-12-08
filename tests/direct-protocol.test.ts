@@ -1,0 +1,261 @@
+// 直连协议集成测试：驱动真实 createDirectTransport()（packages/opencode/src/cli/tui/direct.ts，
+// 一行未改），后端换成 examples/stub-backend.ts（T32 直连协议契约的最小面）。
+//
+// 契约来源：主仓 CLAUDE.md「直连协议契约」——
+//   后端→TUI: {"kind":"hello","version":"2"} 首帧
+//             {"kind":"event","frame":{payload:{id,type,properties}}}（hello 后立即 server.connected）
+//             {"kind":"rest_reply","id","status","body"}（id 原样带回）
+//   TUI→后端: {"kind":"rest","id","method","path","query","body"}
+//             {"kind":"quit"}
+//   硬性约束：坏帧忽略、单帧异常回 500（带 id）、quit/EOF 优雅退出、
+//             stdout 只写协议帧、stderr 审计 [direct] rest {METHOD} {path} -> {status}、
+//             未实现路由 404（宁可 404 不回 200 空对象）。
+//
+// 两级测试：
+//   - 传输层（transport level）：只经 createDirectTransport 暴露的 fetch/events/cleanup
+//     驱动，与 SDK 层的调用方式一致；
+//   - 线级（wire level）：直接 spawn stub，裸写 NDJSON 帧，覆盖坏帧/EOF 这类
+//     传输层封不住的行为。
+
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
+import { spawn, type ChildProcess } from "node:child_process"
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import * as os from "node:os"
+import * as path from "node:path"
+import * as readline from "node:readline"
+import { createDirectTransport, type DirectTransport } from "../packages/opencode/src/cli/tui/direct"
+
+const repoRoot = path.resolve(import.meta.dir, "..")
+const stubBin = path.join(repoRoot, "examples", "stub-backend.ts")
+const MARKER_URL = "http://t32.internal" // direct.ts 的虚拟 baseUrl，被内存 fetch 拦截
+
+let logDir = ""
+const logPath = () => path.join(logDir, "direct.log")
+
+beforeAll(() => {
+  // direct.ts 把子进程 stderr 写进 $TRACE32_LOG_DIR/direct.log —— 退出标记与
+  // 审计行都从这里读（与 launcher 注入约定一致）。
+  logDir = mkdtempSync(path.join(os.tmpdir(), "agent-tui-direct-"))
+  process.env.T32_DIRECT_BACKEND = "1" // attach 直连模式开关（消费方在 cli/cmd/attach.ts）
+  process.env.T32_BACKEND_BIN = stubBin // 唯一适配点：spawn 的后端路径
+  process.env.T32_DIRECT_CWD = repoRoot
+  process.env.TRACE32_LOG_DIR = logDir
+})
+
+afterAll(() => {
+  rmSync(logDir, { recursive: true, force: true })
+})
+
+// ---------- 小工具 ------------------------------------------------------------
+
+function sleep(ms: number) {
+  return new Promise((r) => setTimeout(r, ms))
+}
+
+/** 轮询直到 pred() 为真，超时抛错。 */
+async function waitFor(pred: () => boolean, ms = 3000, what = "条件") {
+  const deadline = Date.now() + ms
+  for (;;) {
+    if (pred()) return
+    if (Date.now() > deadline) throw new Error(`等待 ${what} 超时（${ms}ms）`)
+    await sleep(10)
+  }
+}
+
+/** 轮询文件直到包含 needle（createWriteStream 是异步落盘的）。 */
+async function waitForFileContains(file: string, needle: string, ms = 3000) {
+  const deadline = Date.now() + ms
+  for (;;) {
+    if (existsSync(file) && readFileSync(file, "utf8").includes(needle)) return
+    if (Date.now() > deadline) throw new Error(`等待 ${file} 出现 "${needle}" 超时（${ms}ms）`)
+    await sleep(25)
+  }
+}
+
+// ---------- 线级：裸 spawn stub，直接写 NDJSON 帧 ------------------------------
+
+type WireStub = {
+  child: ChildProcess
+  frames: Array<Record<string, unknown>>
+  write: (line: string) => void
+  waitFor: (pred: (f: any) => boolean, ms?: number) => Promise<any>
+  stderr: () => string
+  exit: Promise<number | null> // spawn 时即挂 once("exit")，先退出也不会漏
+}
+
+function spawnStub(): WireStub {
+  const child = spawn(stubBin, ["--direct"], { stdio: ["pipe", "pipe", "pipe"] })
+  const frames: Array<Record<string, unknown>> = []
+  const errChunks: Buffer[] = []
+  child.stderr.on("data", (c: Buffer) => errChunks.push(c))
+  readline.createInterface({ input: child.stdout }).on("line", (line) => {
+    try {
+      frames.push(JSON.parse(line))
+    } catch {
+      // 不是 JSON 的 stdout 行 = 协议污染，测试失败时靠 bad 行定位
+      frames.push({ __bad_line: line } as Record<string, unknown>)
+    }
+  })
+  const waitFor = (pred: (f: any) => boolean, ms = 5000) =>
+    new Promise<any>((resolve, reject) => {
+      const deadline = Date.now() + ms
+      const tick = () => {
+        const hit = frames.find(pred)
+        if (hit) return resolve(hit)
+        if (Date.now() > deadline) return reject(new Error("waitFor 未见匹配帧，超时"))
+        setTimeout(tick, 10)
+      }
+      tick()
+    })
+  const exit = new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code)))
+  return {
+    child,
+    frames,
+    write: (line: string) => child.stdin.write(line + "\n"),
+    waitFor,
+    stderr: () => Buffer.concat(errChunks).toString("utf8"),
+    exit,
+  }
+}
+
+/** 发 quit 并等退出码（进程已死则直接取 exit 结果）。 */
+async function quitStub(stub: WireStub) {
+  try {
+    stub.write(JSON.stringify({ kind: "quit" }))
+  } catch {
+    // 管道已关，进程可能已退出
+  }
+  const code = await Promise.race([
+    stub.exit,
+    new Promise<"timeout">((r) => setTimeout(() => r("timeout"), 3000)),
+  ])
+  expect(code, "quit 后进程应优雅退出（exit 0）").toBe(0)
+}
+
+describe("wire level: 裸 NDJSON 帧对 stub", () => {
+  test("首帧 hello，随后 server.connected 事件；stdout 全程只有协议帧", async () => {
+    const stub = spawnStub()
+    const hello = await stub.waitFor((f) => f.kind === "hello")
+    expect(hello).toEqual({ kind: "hello", version: "2" })
+    const conn = await stub.waitFor((f) => f.kind === "event")
+    expect(conn.frame.payload.type).toBe("server.connected")
+    expect(conn.frame.payload.properties).toEqual({})
+    // hello 必须是最先写出的帧（事件帧不许抢跑）；stdout 无杂物
+    expect(stub.frames[0]).toEqual({ kind: "hello", version: "2" })
+    expect(stub.frames.some((f) => "__bad_line" in f)).toBe(false)
+    await quitStub(stub)
+  })
+
+  test("坏帧忽略：烂行之后下一帧 rest 仍正常应答，循环不断", async () => {
+    const stub = spawnStub()
+    await stub.waitFor((f) => f.kind === "hello")
+    stub.write("{this is not json")
+    stub.write(JSON.stringify({ kind: "rest", id: 7, method: "GET", path: "/session", query: {}, body: null }))
+    const reply = await stub.waitFor((f) => f.kind === "rest_reply" && f.id === 7)
+    expect(reply.status).toBe(200)
+    expect(reply.body).toEqual([])
+    // 再来一帧：坏帧没杀死后端
+    stub.write(JSON.stringify({ kind: "rest", id: 8, method: "GET", path: "/config/providers", query: {}, body: null }))
+    const reply2 = await stub.waitFor((f) => f.kind === "rest_reply" && f.id === 8)
+    expect(reply2.status).toBe(200)
+    expect(reply2.body).toEqual([])
+    await quitStub(stub)
+  })
+
+  test("单帧异常隔离：特定位抛错 → rest_reply status 500 且 id 原样带回，后端仍活着", async () => {
+    const stub = spawnStub()
+    await stub.waitFor((f) => f.kind === "hello")
+    stub.write(JSON.stringify({ kind: "rest", id: 99, method: "GET", path: "/explode", query: {}, body: null }))
+    const boom = await stub.waitFor((f) => f.kind === "rest_reply" && f.id === 99)
+    expect(boom.status).toBe(500)
+    expect(boom.id).toBe(99)
+    // 审计行（stderr 通道）
+    expect(stub.stderr()).toContain("[direct] rest GET /explode -> 500")
+    // 异常后循环未断
+    stub.write(JSON.stringify({ kind: "rest", id: 100, method: "GET", path: "/session", query: {}, body: null }))
+    const next = await stub.waitFor((f) => f.kind === "rest_reply" && f.id === 100)
+    expect(next.status).toBe(200)
+    await quitStub(stub)
+  })
+
+  test("EOF 优雅退出：stdin 关闭 → exit 0，stderr 有退出标记", async () => {
+    const stub = spawnStub()
+    await stub.waitFor((f) => f.kind === "hello")
+    stub.child.stdin.end() // EOF
+    const code = await Promise.race([
+      stub.exit,
+      new Promise<"timeout">((r) => setTimeout(() => r("timeout"), 3000)),
+    ])
+    expect(code).toBe(0)
+    expect(stub.stderr()).toContain("[direct] bye (eof)")
+  })
+})
+
+// ---------- 传输层：经 createDirectTransport 的 fetch/events/cleanup ------------
+
+let active: DirectTransport | undefined
+async function makeTransport() {
+  active = await createDirectTransport()
+  return active
+}
+afterEach(async () => {
+  if (active) {
+    await active.cleanup().catch(() => {})
+    active = undefined
+  }
+})
+
+describe("transport level: createDirectTransport + stub", () => {
+  test("hello 后就绪：createDirectTransport 返回，events 收到 server.connected", async () => {
+    const transport = await makeTransport() // 15s hello 超时内不 reject = 就绪
+    const seen: any[] = []
+    await transport.events.subscribe((ev: any) => seen.push(ev))
+    await waitFor(() => seen.some((e) => e.payload?.type === "server.connected"), 3000, "server.connected 事件")
+    expect(seen[0].payload.type).toBe("server.connected")
+  })
+
+  test("rest→rest_reply：/session 与 /config/providers 回 200 合法 v1 形状，未知路由 404", async () => {
+    const transport = await makeTransport()
+    for (const p of ["/session", "/config/providers"]) {
+      const res = await transport.fetch(`${MARKER_URL}${p}`)
+      expect(res.status, `GET ${p}`).toBe(200)
+      expect(Array.isArray(await res.json()), `GET ${p} body 是数组`).toBe(true)
+    }
+    const nf = await transport.fetch(`${MARKER_URL}/unknown/route`)
+    expect(nf.status).toBe(404) // 未实现路由宁可 404，不回 200 空对象
+    await nf.json().catch(() => {}) // 404 体安全可读
+  })
+
+  test("并发 rest 请求 id 不串线：应答与请求一一对应", async () => {
+    const transport = await makeTransport()
+    // 404 应答体回显各自 path：两路并发下若 id 关联错乱，body 会拿错
+    const [a, b] = await Promise.all([
+      transport.fetch(`${MARKER_URL}/unknown/a`),
+      transport.fetch(`${MARKER_URL}/unknown/b`),
+    ])
+    expect(a.status).toBe(404)
+    expect((await a.json()).path).toBe("/unknown/a")
+    expect(b.status).toBe(404)
+    expect((await b.json()).path).toBe("/unknown/b")
+  })
+
+  test("单帧异常经传输层回 500，且不连累后续请求", async () => {
+    const transport = await makeTransport()
+    const boom = await transport.fetch(`${MARKER_URL}/explode`)
+    expect(boom.status).toBe(500)
+    const ok = await transport.fetch(`${MARKER_URL}/session`)
+    expect(ok.status).toBe(200)
+  })
+
+  test("cleanup() 发 quit：stderr 退出标记落盘 TRACE32_LOG_DIR/direct.log", async () => {
+    rmSync(logPath(), { force: true }) // 清掉历史标记，本轮的标记必须来自本轮后端
+    const transport = await makeTransport()
+    const res = await transport.fetch(`${MARKER_URL}/session`)
+    expect(res.status).toBe(200)
+    await transport.cleanup()
+    // cleanup 内部等待子进程退出（最长 2s），标记应已随 stderr 落盘
+    await waitForFileContains(logPath(), "[direct] bye (quit)")
+    const log = readFileSync(logPath(), "utf8")
+    expect(log).toContain("[direct] rest GET /session -> 200") // 审计行也走 stderr 通道
+  })
+})
