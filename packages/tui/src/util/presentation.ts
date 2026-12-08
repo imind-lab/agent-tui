@@ -10,7 +10,7 @@ export function sessionEpilogue(input: { title: string; sessionID?: string }) {
     `  ${bold}${BRAND_NAME} ${dim}v${BRAND_VERSION}${reset}`,
     "",
     `  ${weak("Session")}${bold}${input.title}${reset}`,
-    `  ${weak("Continue")}${bold}trace32-agent -s ${input.sessionID}${reset}`,
+    `  ${weak("Continue")}${bold}agent -s ${input.sessionID}${reset}`,
     "",
   ].join("\n")
 }

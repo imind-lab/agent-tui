@@ -149,10 +149,10 @@ function UpdateNotification(props: { width: number }) {
   )
 }
 
-// TUI 启动自检结果：Python 侧（bridge/preflight.py）把 TRACE32 就绪情况写成 JSON，
+// TUI 启动自检结果：预检把 TRACE32 就绪情况写成 JSON 文件，
 // 首页轮询读取 —— 未就绪时把报错显示在首页；ok 或文件还没出现时什么都不显示。
-const STARTUP_STATUS_ENV = "T32_TUI_STATUS"
-const STARTUP_STATUS_FILE = ".trace32-agent/tui_status.json"
+const STARTUP_STATUS_ENV = "TUI_STATUS"
+const STARTUP_STATUS_FILE = ".agent-tui/tui_status.json"
 
 function StartupStatus(props: { width: number }) {
   const { theme } = useTheme()
