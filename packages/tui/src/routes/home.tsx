@@ -39,6 +39,8 @@ export function Home() {
     if (configured === "auto") return Math.max(75, Math.floor(dimensions().width * 0.7))
     return configured ?? 75
   })
+  // The home logo spans 90% of the prompt width (user request, 2026-12-28).
+  const logoTargetWidth = createMemo(() => Math.max(1, Math.floor(promptMaxWidth() * 0.9)))
   let sent = false
 
   onMount(() => {
@@ -83,7 +85,7 @@ export function Home() {
           }}
         >
           <pluginRuntime.Slot name="home_logo" mode="replace">
-            <Logo />
+            <Logo width={logoTargetWidth()} />
           </pluginRuntime.Slot>
         </box>
         <box height={1} minHeight={0} flexShrink={1} />

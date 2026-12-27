@@ -17,6 +17,7 @@ import {
 import path from "node:path"
 import { mkdir, writeFile } from "node:fs/promises"
 import { useRoute, useRouteData } from "../../context/route"
+import { useExit } from "../../context/exit"
 import { useProject } from "../../context/project"
 import { useSync } from "../../context/sync"
 import { useEvent } from "../../context/event"
@@ -200,7 +201,13 @@ export function Session() {
     const title = Locale.truncate(session()?.title ?? "", 50)
     setEpilogue(sessionEpilogue({ title, sessionID: session()?.id }))
   })
-  onCleanup(() => setEpilogue())
+  // Clear the epilogue when navigating away, but keep it during shutdown: 0.9.19
+  // tears the tree down synchronously on exit, and clearing here would erase the
+  // epilogue before app.tsx reads it for the exit message.
+  const exit = useExit()
+  onCleanup(() => {
+    if (!exit.exiting) setEpilogue()
+  })
   const children = createMemo(() => {
     const parentID = session()?.parentID ?? session()?.id
     return sync.data.session
@@ -1522,6 +1529,7 @@ const INLINE_TOOL_ICON_WIDTH = 2
 
 function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: AssistantMessage }) {
   const { theme } = useTheme()
+  const renderer = useRenderer()
   const ctx = use()
   // Collapsed by default in hide mode: a single line throughout, so the
   // layout never shifts. Click to open the full markdown block, click to close.
@@ -1541,7 +1549,7 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
     return end === undefined ? 0 : Math.max(0, end - props.part.time.start)
   })
   const summary = createMemo(() => reasoningSummary(content()))
-  const syntax = createSyntaxStyleMemo(() => generateSubtleSyntax(theme))
+  const syntax = createSyntaxStyleMemo(() => generateSubtleSyntax(theme, undefined, renderer.nativeScene))
 
   const toggle = () => {
     if (!inMinimal() || opaque()) return
@@ -1629,7 +1637,6 @@ function TextPart(props: { last: boolean; part: TextPart; message: AssistantMess
         <markdown
           syntaxStyle={syntax()}
           streaming={true}
-          internalBlockMode="top-level"
           content={props.part.text.trim()}
           tableOptions={{ style: "grid" }}
           conceal={ctx.conceal()}

@@ -6,7 +6,7 @@ import { Global } from "@opencode-ai/core/global"
 import { Flag } from "@opencode-ai/core/flag/flag"
 import { InstallationVersion } from "@opencode-ai/core/installation/version"
 import { ClipboardProvider, useClipboard } from "./context/clipboard"
-import { ExitProvider, useExit } from "./context/exit"
+import { ExitProvider, useExit, type Exit } from "./context/exit"
 import { EpilogueProvider } from "./context/epilogue"
 import * as Selection from "./util/selection"
 import { createCliRenderer, MouseButton } from "@opentui/core"
@@ -83,7 +83,7 @@ import { DialogVariant } from "./component/dialog-variant"
 import { createTuiAttention } from "./attention"
 import * as TuiAudio from "./audio"
 import { win32DisableProcessedInput, win32FlushInputBuffer } from "./terminal-win32"
-import { destroyRenderer } from "./util/renderer"
+import { destroyRenderer, safeTerminalTitle } from "./util/renderer"
 import { cliErrorMessage, errorFormat } from "./util/error"
 
 registerOpencodeSpinner()
@@ -219,6 +219,17 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
       renderer.once("destroy", () => Deferred.doneUnsafe(shutdown, Effect.void))
       const pluginRuntime = createPluginRuntime()
 
+      // Mark shutdown on the exit function before tearing the tree down: 0.9.19
+      // destroys synchronously, so scoped cleanup (the session route clearing
+      // its epilogue) would otherwise run before the epilogue is read for the
+      // exit message. useExit() consumers read `exiting` off this same function.
+      const exitFn: Exit = ((reason?: unknown) => {
+        if (renderer.isDestroyed) return
+        exit.reason = reason
+        exitFn.exiting = true
+        destroyRenderer(renderer)
+      }) as Exit
+
       yield* Effect.tryPromise(async () => {
         // Prewarm palette before ThemeProvider mounts so `system` theme avoids a first-paint fallback flash.
         void renderer.getPalette({ size: 16 }).catch(() => undefined)
@@ -228,11 +239,7 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
         await render(() => {
           return (
             <ExitProvider
-              exit={(reason) => {
-                if (renderer.isDestroyed) return
-                exit.reason = reason
-                destroyRenderer(renderer)
-              }}
+              exit={exitFn}
             >
               <EpilogueProvider set={(value) => (exit.epilogue = value)}>
                 <ErrorBoundary fallback={(error, reset) => <ErrorComponent error={error} reset={reset} mode={mode} />}>
@@ -442,24 +449,24 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
     if (!terminalTitleEnabled() || Flag.OPENCODE_DISABLE_TERMINAL_TITLE) return
 
     if (route.data.type === "home") {
-      renderer.setTerminalTitle("OpenCode")
+      safeTerminalTitle(renderer, "OpenCode")
       return
     }
 
     if (route.data.type === "session") {
       const session = sync.session.get(route.data.sessionID)
       if (!session || isDefaultTitle(session.title)) {
-        renderer.setTerminalTitle("OpenCode")
+        safeTerminalTitle(renderer, "OpenCode")
         return
       }
 
       const title = session.title.length > 40 ? session.title.slice(0, 37) + "…" : session.title
-      renderer.setTerminalTitle(`OC | ${title}`)
+      safeTerminalTitle(renderer, `OC | ${title}`)
       return
     }
 
     if (route.data.type === "plugin") {
-      renderer.setTerminalTitle(`OC | ${route.data.id}`)
+      safeTerminalTitle(renderer, `OC | ${route.data.id}`)
     }
   })
 
@@ -883,7 +890,7 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
           setTerminalTitleEnabled((prev) => {
             const next = !prev
             kv.set("terminal_title_enabled", next)
-            if (!next) renderer.setTerminalTitle("")
+            if (!next) safeTerminalTitle(renderer, "")
             return next
           })
           dialog.clear()

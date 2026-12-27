@@ -15,7 +15,13 @@ export class CustomSpeedScroll implements ScrollAcceleration {
   reset(): void {}
 }
 
-export function getScrollAcceleration(tuiConfig?: ScrollConfig): ScrollAcceleration {
+// The plugin API's TuiConfigView types its `tui` section as Record<string,
+// unknown>, so statically the scroll keys are absent even though the runtime
+// value carries them. Accept that view via an intersection so field access
+// stays typed.
+export function getScrollAcceleration(
+  tuiConfig?: ScrollConfig & Record<string, unknown>,
+): ScrollAcceleration {
   if (tuiConfig?.scroll_acceleration?.enabled) {
     return new MacOSScrollAccel()
   }

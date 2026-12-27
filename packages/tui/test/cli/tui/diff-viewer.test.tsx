@@ -99,7 +99,7 @@ test("brackets navigate diff hunks", async () => {
 })
 
 async function renderDiffViewer(vcsDiff: unknown[], height = 20, initialRoute?: TuiRouteCurrent) {
-  const commands = new Map<
+  const registered = new Map<
     string,
     NonNullable<Parameters<TuiPluginApi["keymap"]["registerLayer"]>[0]["commands"]>[number]
   >()
@@ -108,12 +108,30 @@ async function renderDiffViewer(vcsDiff: unknown[], height = 20, initialRoute?: 
   let vcsDiffInput: unknown
   let sessionDiffInput: unknown
   const config = createTuiResolvedConfig()
+  // 0.9.19: useBindings registers layers through the reactive layer-slot path
+  // (layers.replaceLayer), bypassing keymap.registerLayer, so intercepting
+  // registerLayer alone misses component-scoped commands like diff.next_hunk.
+  // Merge the intercepted map with a live keymap query instead.
+  let keymapRef: ReturnType<typeof createDefaultOpenTuiKeymap> | undefined
+  const commands = {
+    has(name: string) {
+      return registered.has(name) || Boolean(liveCommand(name))
+    },
+    get(name: string) {
+      return registered.get(name) ?? liveCommand(name)
+    },
+  }
+  function liveCommand(name: string) {
+    if (!keymapRef) return undefined
+    return keymapRef.getCommands().find((command) => command.name === name)
+  }
   function Harness() {
     const renderer = useRenderer()
     const keymap = createDefaultOpenTuiKeymap(renderer)
+    keymapRef = keymap
     const registerLayer = keymap.registerLayer.bind(keymap)
     keymap.registerLayer = (layer) => {
-      layer.commands?.forEach((command) => commands.set(command.name, command))
+      layer.commands?.forEach((command) => registered.set(command.name, command))
       return registerLayer(layer)
     }
     const base = createTuiPluginApi({
@@ -244,7 +262,7 @@ test("last-turn diff source requests session diff", async () => {
 
 async function waitForCommand(
   app: Awaited<ReturnType<typeof testRender>>,
-  commands: Map<string, unknown>,
+  commands: { has(name: string): boolean },
   command: string,
 ) {
   for (let attempt = 0; attempt < 10; attempt++) {

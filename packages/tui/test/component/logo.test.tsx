@@ -8,12 +8,19 @@ import { createTuiResolvedConfig } from "../fixture/tui-runtime"
 import { TestTuiContexts } from "../fixture/tui-environment"
 import { logoImage } from "../../src/logo-pixels"
 
-const HALF_BLOCKS = new Set(["▀", "▄", "█"])
+// 0.9.19 ImageRenderable with the "blocks" protocol paints the PNG as
+// true-color block elements (U+2580..U+259F: █ ▀ ▄ ▌ ▐ ▘ ▝ ▖ ▗ ▘ … — the
+// renderer picks eighth/half/quarter blocks to raise effective resolution).
+// One cell per sub-pixel region, each carrying the PNG's own color.
+const isBlockGlyph = (ch: string) => {
+  const cp = ch.codePointAt(0)!
+  return cp >= 0x2580 && cp <= 0x259f
+}
 
 test("logo image asset: RGBA byte grid, even height, real ink", () => {
   expect(logoImage.width).toBeGreaterThan(0)
   expect(logoImage.height).toBeGreaterThan(0)
-  // Half-block compositing needs an even number of sub-rows.
+  // The blocks renderer composites two sub-rows per cell; keep the grid even.
   expect(logoImage.height % 2).toBe(0)
   expect(logoImage.data).toHaveLength(logoImage.width * logoImage.height * 4)
   // The wordmark is not blank: some pixels must be opaque.
@@ -24,7 +31,7 @@ test("logo image asset: RGBA byte grid, even height, real ink", () => {
   expect(opaque).toBeGreaterThan(0)
 })
 
-async function mountLogo() {
+async function mountLogo(width?: number) {
   const root = (await tmpdir()).path
   const state = path.join(root, "state")
   await mkdir(state, { recursive: true })
@@ -50,7 +57,7 @@ async function mountLogo() {
         <TuiConfigProvider config={createTuiResolvedConfig({ theme: "opencode" })}>
           <KVProvider>
             <ThemeProvider mode="dark" source={{ discover: async () => ({}) }}>
-              <Logo />
+              <Logo width={width} />
             </ThemeProvider>
           </KVProvider>
         </TuiConfigProvider>
@@ -61,64 +68,84 @@ async function mountLogo() {
   return testRender(() => <Harness />, { width: 100, height: 16 })
 }
 
-test("home logo renders as a true-color half-block image", async () => {
-  const app = await mountLogo()
+test("home logo renders as a true-color block image (0.9.19 ImageRenderable)", async () => {
+  const app = await mountLogo(60)
   try {
     await app.renderOnce()
-    await Bun.sleep(150)
+    // ImageRenderable resolves its source asynchronously; give the decode a
+    // beat and repaint before capturing (matches the render probe).
+    await Bun.sleep(300)
     await app.renderOnce()
-    const frame = app.captureCharFrame()
-    // The logo is painted from half-block glyphs carrying the PNG's colors.
-    const glyphs = [...frame].filter((ch) => HALF_BLOCKS.has(ch))
-    expect(glyphs.length).toBeGreaterThan(20)
-  } finally {
-    app.renderer.destroy()
-  }
-})
-
-test("home logo cells carry the PNG's true colors, not theme text", async () => {
-  const app = await mountLogo()
-  try {
-    await app.renderOnce()
-    await Bun.sleep(150)
-    await app.renderOnce()
+    await app.flush()
     const { lines } = app.captureSpans()
-    // Collect foreground colors of the half-block cells.
-    const inks: number[][] = []
+    // Collect the block glyphs that carry the PNG's colors.
+    const blocks: { text: string; fg: number[] }[] = []
     for (const line of lines) {
       for (const span of line.spans) {
-        if (![...span.text].some((ch) => HALF_BLOCKS.has(ch))) continue
+        if (![...span.text].some(isBlockGlyph)) continue
         const [r, g, b] = span.fg.toInts()
-        inks.push([r, g, b])
+        blocks.push({ text: span.text, fg: [r, g, b] })
       }
     }
-    expect(inks.length).toBeGreaterThan(20)
+    expect(blocks.length).toBeGreaterThan(20)
     // The wordmark is two-tone (blue "IMIND" + orange "DEBUGER"), so the ink
-    // must not all be one neutral gray: there must be hue variety.
-    const distinct = new Set(inks.map(([r, g, b]) => `${r >> 4},${g >> 4},${b >> 4}`))
+    // must not all be one neutral color: there must be hue variety.
+    const distinct = new Set(blocks.map(({ fg }) => `${fg[0] >> 4},${fg[1] >> 4},${fg[2] >> 4}`))
     expect(distinct.size).toBeGreaterThan(1)
-    // And it must include a clearly blue and a clearly orange cell.
-    const hasBlue = inks.some(([r, g, b]) => b > r + 20 && b > 120)
-    const hasOrange = inks.some(([r, g, b]) => r > b + 40 && r > 150)
+    // And it must include a clearly blue and a clearly orange block.
+    const hasBlue = blocks.some(({ fg }) => fg[2]! > fg[0]! + 20 && fg[2]! > 120)
+    const hasOrange = blocks.some(({ fg }) => fg[0]! > fg[2]! + 40 && fg[0]! > 150)
     expect(hasBlue || hasOrange).toBe(true)
   } finally {
     app.renderer.destroy()
   }
 })
 
-test("logo pixels occupy centered rows inside the reserved home block", async () => {
-  const app = await mountLogo()
+test("home logo block cells carry the PNG's true colors, not theme text", async () => {
+  const app = await mountLogo(60)
   try {
     await app.renderOnce()
-    await Bun.sleep(150)
+    // ImageRenderable resolves its source asynchronously; give the decode a
+    // beat and repaint before capturing (matches the render probe).
+    await Bun.sleep(300)
     await app.renderOnce()
+    await app.flush()
+    const { lines } = app.captureSpans()
+    const inks: number[][] = []
+    for (const line of lines) {
+      for (const span of line.spans) {
+        if (![...span.text].some(isBlockGlyph)) continue
+        const [r, g, b] = span.fg.toInts()
+        inks.push([r, g, b])
+      }
+    }
+    expect(inks.length).toBeGreaterThan(20)
+    // True-color blocks: the foregrounds must come from the PNG palette, not a
+    // single theme text color. Two-tone wordmark => at least two hue buckets.
+    const distinct = new Set(inks.map(([r, g, b]) => `${r >> 4},${g >> 4},${b >> 4}`))
+    expect(distinct.size).toBeGreaterThan(1)
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+test("home logo respects the requested width inside the reserved home block", async () => {
+  const app = await mountLogo(40)
+  try {
+    await app.renderOnce()
+    // ImageRenderable resolves its source asynchronously; give the decode a
+    // beat and repaint before capturing (matches the render probe).
+    await Bun.sleep(300)
+    await app.renderOnce()
+    await app.flush()
     const lines = app.captureCharFrame().split("\n")
-    const ink = lines.map((line, index) => ({ line, index })).filter(({ line }) => line.trim() !== "")
+    const ink = lines.map((line, index) => ({ line, index })).filter(({ line }) => [...line].some(isBlockGlyph))
     expect(ink.length).toBeGreaterThan(0)
-    const first = ink[0]!.index
-    const last = ink[ink.length - 1]!.index
-    // The image is 8 cell rows tall; it must fit the reserved home block.
-    expect(last - first).toBeLessThanOrEqual(9)
+    // The widest ink row bounds the rendered logo width; it must not exceed the
+    // requested width (fit keeps the aspect ratio inside it).
+    const widest = Math.max(...ink.map(({ line }) => [...line].filter(isBlockGlyph).length))
+    expect(widest).toBeLessThanOrEqual(40)
+    expect(widest).toBeGreaterThan(0)
   } finally {
     app.renderer.destroy()
   }

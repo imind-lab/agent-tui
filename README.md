@@ -12,7 +12,7 @@
 
 | 包 | 内容 |
 |---|---|
-| `packages/tui` | 界面本体（Solid + `@opentui/*` 0.4.5）：路由、侧栏、对话框族、33 个主题 JSON、键位表、测试子集 |
+| `packages/tui` | 界面本体（Solid + `@opentui/*` 0.9.19）：路由、侧栏、对话框族、33 个主题 JSON、键位表、测试子集 |
 | `packages/opencode` | CLI 入口：`attach` 直连宿主（`src/cli/tui/direct.ts`）+ yargs 最小装配 |
 | `packages/core` | 裁剪后叶子子模块（`open` / `installation/version` / `flag` / `global` / `util/glob` / `util/flock`） |
 | `packages/sdk/js` | SDK v2 生成码 |
@@ -73,10 +73,10 @@ stdout 只写协议帧等硬性约束）以消费方主仓
 | `src/logo.ts` | 仅保留背景脉冲用的 `go`/`marks`（首页 logo 已迁到 `src/logo-pixels.ts`，不再在此文件） |
 | `src/logo-pixels.ts` | **新增**：首页 logo 的真彩色像素数据 `logoImage`（RGBA8 字节，`scripts/generate-logo-pixels.py` 从 logo PNG 降采样生成；勿手改） |
 | `logo.png` | **新增**：首页 logo 的 PNG 源图（`scripts/generate-logo-pixels.py` 生成；像素数据的唯一事实来源） |
-| `src/component/logo.tsx` | 渲染改为 `FrameBufferRenderable` 子类把 `logoImage` 画成真彩色半块字符（▀/█/▄），即「直接显示一张图片」；不再逐字符手拼方块字 |
+| `src/component/logo.tsx` | 渲染改为 `ImageRenderable` 子类（`extend({ logo_image })`）把 `logoImage`（RGBA8）经 `NativeImage.fromRgba` 喂给官方图像渲染，`protocol="blocks"` 保底输出真彩色块字符（U+2580..U+259F）；`Logo({ width? })` 按请求宽度等比缩放。0.9.19 前的 `FrameBufferRenderable` 半块实现已退役 |
 | `scripts/generate-logo-pixels.py` | **新增**：PIL 字体栅格化 → 保存 `logo.png` → BOX 降采样到终端格 → 生成 `src/logo-pixels.ts` |
 | `src/brand.ts` | `BRAND_NAME = "ImindDebugger"` / `BRAND_VERSION = "0.1.0"`；注释注明 fork 来源 |
-| `src/routes/home.tsx` | StartupStatus：环境变量 `T32_TUI_STATUS` → `TUI_STATUS`；默认状态文件 `~/.agent-tui/tui_status.json`；删除 preflight 引用注释；logo 预留块高度 4 → 8（容纳图片 logo 的 8 个单元格行） |
+| `src/routes/home.tsx` | StartupStatus：环境变量 `T32_TUI_STATUS` → `TUI_STATUS`；默认状态文件 `~/.agent-tui/tui_status.json`；删除 preflight 引用注释；logo 预留块高度 4 → 8（容纳图片 logo 的 8 个单元格行）；logo 宽度 = `Math.floor(promptMaxWidth() * 0.9)`（输入框宽度的 90%） |
 | `src/util/presentation.ts` | 会话续接提示中性化（`agent -s <id>`，不再引产品名） |
 | `test/brand.test.ts`、`test/component/logo.test.tsx` | **新增**：钉住品牌常量、logo 像素数据形状与首页真彩色渲染 |
 | `test/app-lifecycle.test.tsx`、`test/util/presentation.test.ts` | 随上述文案同步 |
@@ -100,6 +100,47 @@ stdout 只写协议帧等硬性约束）以消费方主仓
 `src/agent/`、`src/session/`、`src/config/` 大部（`config.ts` / `v2-compat.ts` 等）、
 `cli/cmd/` 非保留命令（`uninstall` / `upgrade` / `web` 等）、`cli/tui/worker.ts`、
 `cli/effect-cmd.ts`。
+
+### opentui 0.4.5 → 0.9.19 升级（2026-12-28，随 PNG logo 改造）
+
+为用官方 `ImageRenderable` 直接显示 PNG logo，`@opentui/{core,keymap,solid}`
+从 0.4.5 升到 0.9.19（两侧 catalog 同步：本仓根 + 消费方主仓根）。升级暴露的
+破坏面及修复（全部 TDD，测试 29 fail → 0）：
+
+1. **SyntaxStyle 需显式 resource owner**：`SyntaxStyle.fromTheme(rules)` →
+   `fromTheme(rules, owner)`。`generateSyntax`/`generateSubtleSyntax` 加 owner
+   参数，调用方传 `renderer.nativeScene`（`theme/index.ts`、`context/theme.tsx`、
+   `routes/session/index.tsx` ReasoningPart）。
+2. **`setTerminalTitle` 走 native session control**：session 关闭后抛
+   `InvalidPhase (-19)`。`util/renderer.ts` 新增 `safeTerminalTitle`（try-catch
+   吞 InvalidPhase），`destroyRenderer` 与 `app.tsx` 标题 effect/toggle 改用它。
+3. **全局 `requestAnimationFrame` polyfill 移除**：0.4.5 renderer 构造时注入
+   global，0.9.19 只留实例方法。`diff-viewer.tsx` / `dialog-select.tsx` /
+   `diff-viewer-file-tree.tsx` 改用 `renderer.requestAnimationFrame`。
+4. **keymap `useBindings` 注册路径变更**：0.4.5 同步 `registerLayer` → 0.9.19
+   响应式 `layers.replaceLayer` slot，测试 harness 的 registerLayer 拦截失效。
+   `diff-viewer.test.tsx` harness 改合并视图（拦截 Map + `keymap.getCommands()`
+   实时查询）。
+5. **嵌套 box padding 累加**：inline detail 缩进 4 → 7 空格，更新
+   `inline-tool-wrap-snapshot` 快照。
+6. **`FrameBufferRenderable.buffers()` 直访被拒**：logo 改用 `ImageRenderable`
+   （见上表 `src/component/logo.tsx`），半块实现退役。
+7. **退出时组件卸载清理与 epilogue 读取竞态**：`app.tsx` 的 `exitFn` 销毁前置
+   `exiting` 标志，`routes/session/index.tsx` 的 epilogue `onCleanup` 仅
+   `!exiting` 时清空（退出销毁保留 epilogue，导航离开仍清）。
+8. **typecheck 破坏面**（tsgo --noEmit，均非迁移 diff 引入、0.9.19 必暴露）：
+   - `TextareaRenderable.getLayoutNode()` 移除 → `prompt/index.tsx` 删冗余
+     `markDirty()` 调用（0.9.19 `insertText` 内部已 `requestRender`）。
+   - `MarkdownProps.internalBlockMode` 移除 → `routes/session/index.tsx` 删该
+     prop（0.9.19 原生 markdown 引擎默认按顶层块渲染，语义等价）。
+   - `CliRendererConfig.useThread` 移除 → 测试 `createTestRenderer` 删该选项。
+   - plugin `TuiConfigView` 的 `tui` 段是 `Record<string, unknown>`，静态无
+     `scroll_*` 键 → `util/scroll.ts` `getScrollAcceleration` 参数改
+     `ScrollConfig & Record<string, unknown>` 交集，保留字段访问类型。
+
+**未处理项**：solid-js peer 警告（0.9.19 要求 `^1.9.12`，agent-tui 根
+`patchedDependencies` 钉 `solid-js@1.9.10`）目前仅警告未阻断，暂不处理；若后续
+阻断需评估 patch 拷贝或升 solid-js。
 
 ### 升级流程
 

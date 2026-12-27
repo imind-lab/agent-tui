@@ -10,7 +10,7 @@ import type { GlobalEvent } from "@opencode-ai/sdk/v2"
 const CONNECT_DIALOG = "Connect a provider"
 
 test("model not configured: backend tui.command.execute provider.connect opens the connect dialog", async () => {
-  const setup = await createTestRenderer({ width: 120, height: 30, useThread: false })
+  const setup = await createTestRenderer({ width: 120, height: 30 })
   const core = await import("@opentui/core")
   mock.module("@opentui/core", () => ({ ...core, createCliRenderer: async () => setup.renderer }))
   const events = createEventSource()
