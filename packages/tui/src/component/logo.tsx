@@ -55,5 +55,15 @@ extend({ logo_image: LogoImageRenderable })
 export function Logo(props: { width?: number } = {}) {
   // Static logo: paint once per layout change, not every frame.
   const width = createMemo(() => (typeof props.width === "number" ? props.width : logoImage.width))
-  return <logo_image width={width()} height={Math.max(1, Math.round((width() * logoImage.height) / logoImage.width))} />
+  // Declare the box at the height ImageRenderable actually fits the image to,
+  // not the source aspect ratio. renderSelf centers the fitted image inside the
+  // paint box, so a box taller than the fitted image leaves a blank band under
+  // the wordmark (the "gap" above the prompt). The fitted height at the 2:1 cell
+  // aspect fallback is width / (sourceAspect * 2); the clamp keeps it >= 1.
+  const height = createMemo(() => {
+    const w = width()
+    const displayAspect = (logoImage.width / logoImage.height) * 2
+    return Math.max(1, Math.round(w / displayAspect))
+  })
+  return <logo_image width={width()} height={height()} />
 }

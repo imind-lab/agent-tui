@@ -153,3 +153,46 @@ test("home logo respects the requested width inside the reserved home block", as
     app.renderer.destroy()
   }
 })
+
+// The wordmark's ink must fill its box top-to-bottom: ImageRenderable centers
+// the fitted image inside the paint box, so a box taller than the fitted image
+// leaves a blank band under the wordmark — the "gap" between the logo and the
+// prompt. The test terminal reports no pixel resolution, so cellAspectRatio is
+// the 2 fallback.
+test("logo ink fills its box (no blank band under the wordmark)", async () => {
+  const width = 67
+  const app = await mountLogo(width)
+  try {
+    await app.renderOnce()
+    await Bun.sleep(300)
+    await app.renderOnce()
+    await app.flush()
+    // The fitted height ImageRenderable computes for this width at the 2:1 cell
+    // aspect fallback: displayAspect = 336/32 * 2 = 21, scale = min(67/21, boxH).
+    const displayAspect = (logoImage.width / logoImage.height) * 2
+    const fitted = Math.max(1, Math.round(width / displayAspect))
+    // Read the ACTUAL rendered node height (not a re-derived constant): the
+    // logo_image's layout height must equal the fitted height, or renderSelf
+    // centers the image and leaves blank rows below the ink.
+    const nodes: unknown[] = []
+    const walk = (node: unknown): void => {
+      if (!node || typeof node !== "object") return
+      nodes.push(node)
+      const kids = (node as { getChildren?: () => unknown[] }).getChildren?.()
+      if (Array.isArray(kids)) for (const kid of kids) walk(kid)
+    }
+    walk(app.renderer.root)
+    const imageNodes = nodes.filter(
+      (n): n is { height: number; getFittedSize: unknown } =>
+        !!n && typeof n === "object" && typeof (n as { getFittedSize?: unknown }).getFittedSize === "function",
+    )
+    expect(imageNodes.length).toBe(1)
+    expect(imageNodes[0]!.height).toBe(fitted)
+    // And the painted ink must occupy exactly the fitted rows.
+    const { lines } = app.captureSpans()
+    const inkRows = lines.filter((line) => [...line.spans.map((s) => s.text).join("")].some(isBlockGlyph)).length
+    expect(inkRows).toBe(fitted)
+  } finally {
+    app.renderer.destroy()
+  }
+})
