@@ -28,21 +28,25 @@ FONT_CANDIDATES = [
     "/Library/Fonts/Arial Unicode.ttf",
 ]
 
-LEFT_TEXT = "IMIND"
-RIGHT_TEXT = "DEBUGER"
+LEFT_TEXT = "Imind"
+RIGHT_TEXT = "Debugger"
 # Two-tone wordmark: left cooler, right warmer (pure white would merge into the
 # terminal text and lose the wordmark shape).
 LEFT_RGB = (96, 165, 250)
 RIGHT_RGB = (251, 146, 60)
 
-COLS = 168  # terminal cells across
-# Sub-rows (each terminal cell = 2 sub-rows for top/bottom half blocks).
-# Kept even; the cell-row count is height // 2. Chosen so the wordmark keeps a
-# roughly undistorted aspect on terminal cells (cells are ~2:1 tall:narrow) and
-# each letter keeps enough columns to stay legible.
-HEIGHT = 16
+# Terminal-cell grid the wordmark is downsampled to. Raised from 168x16 to
+# 336x32 (2026-12-28, user report: the logo looked blurry): at 168x16 the
+# thin letter strokes collapsed into color blobs even before the blocks
+# protocol resampled them again, so the wordmark was unrecognizable. Doubling
+# both axes keeps every stroke at least a cell wide. Must stay even in height
+# (the blocks renderer composites two sub-rows per cell).
+COLS = 336
+HEIGHT = 32
 FONT_SIZE = 400
-GAP_RATIO = 0.35  # gap between the two words, as a fraction of font size
+# No gap between the two words: the user asked to drop the space between the
+# logo words (2026-12-28), so "Imind" and "Debugger" sit flush.
+GAP_RATIO = 0.0
 
 HEADER = '''/**
  * 首页 logo：ImindDebugger 字标的真彩色像素数据（由 scripts/generate-logo-pixels.py 生成）。

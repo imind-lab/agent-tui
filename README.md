@@ -74,9 +74,9 @@ stdout 只写协议帧等硬性约束）以消费方主仓
 | `src/logo-pixels.ts` | **新增**：首页 logo 的真彩色像素数据 `logoImage`（RGBA8 字节，`scripts/generate-logo-pixels.py` 从 logo PNG 降采样生成；勿手改） |
 | `logo.png` | **新增**：首页 logo 的 PNG 源图（`scripts/generate-logo-pixels.py` 生成；像素数据的唯一事实来源） |
 | `src/component/logo.tsx` | 渲染改为 `ImageRenderable` 子类（`extend({ logo_image })`）把 `logoImage`（RGBA8）经 `NativeImage.fromRgba` 喂给官方图像渲染，`protocol="auto"`：支持图形协议的终端（Kitty/Sixel）显示真 PNG，不支持的回退 `blocks` 真彩色块字符（U+2580..U+259F）；`Logo({ width? })` 按请求宽度等比缩放。0.9.19 前的 `FrameBufferRenderable` 半块实现已退役 |
-| `scripts/generate-logo-pixels.py` | **新增**：PIL 字体栅格化 → 保存 `logo.png` → BOX 降采样到终端格 → 生成 `src/logo-pixels.ts` |
+| `scripts/generate-logo-pixels.py` | **新增**：PIL 字体栅格化 → 保存 `logo.png` → BOX 降采样到终端格 → 生成 `src/logo-pixels.ts`。字标 `Imind`+`Debugger`（无空格、首字母大写、左蓝右橙双色），终端格 336×32（2026-12-28 从 168×16 提升以解决模糊） |
 | `src/brand.ts` | `BRAND_NAME = "ImindDebugger"` / `BRAND_VERSION = "0.1.0"`；注释注明 fork 来源 |
-| `src/routes/home.tsx` | StartupStatus：环境变量 `T32_TUI_STATUS` → `TUI_STATUS`；默认状态文件 `~/.agent-tui/tui_status.json`；删除 preflight 引用注释；logo 预留块高度 4 → 8（容纳图片 logo 的 8 个单元格行）；logo 宽度 = `Math.floor(promptMaxWidth() * 0.9)`（输入框宽度的 90%） |
+| `src/routes/home.tsx` | StartupStatus：环境变量 `T32_TUI_STATUS` → `TUI_STATUS`；默认状态文件 `~/.agent-tui/tui_status.json`；删除 preflight 引用注释；logo 预留块高度 4 → 8（容纳图片 logo 的 8 个单元格行）；logo 宽度 = `Math.floor(promptMaxWidth() * 0.9)`（输入框宽度的 90%）；logo 与输入框间隔 box 已移除（2026-12-28 减小间距） |
 | `src/util/presentation.ts` | 会话续接提示中性化（`agent -s <id>`，不再引产品名） |
 | `test/brand.test.ts`、`test/component/logo.test.tsx` | **新增**：钉住品牌常量、logo 像素数据形状与首页真彩色渲染 |
 | `test/app-lifecycle.test.tsx`、`test/util/presentation.test.ts` | 随上述文案同步 |
@@ -148,6 +148,16 @@ stdout 只写协议帧等硬性约束）以消费方主仓
 下验证：decode 真 PNG 渲染同样是糊块，证明是 blocks 协议固有限制而非数据问题）。
 修正为 `protocol="auto"`：支持图形协议的终端显示真 PNG，不支持的回退 blocks。
 数据源（`logo-pixels.ts` ↔ `logo.png`）逐字节一致，无问题。
+
+**logo 文字 / 分辨率 / 间距调整（2026-12-28，用户三点反馈）**：
+1. **模糊**：源图终端格从 168×16 提升到 **336×32**（`generate-logo-pixels.py` 的
+   `COLS`/`HEIGHT`），字母笔画在真图像协议下清晰可辨；blocks 回退仍糊（协议固有限制，
+   与源图分辨率无关）。`logo.png` / `logo-pixels.ts` 已重新生成（43008 字节数据）。
+2. **文字**：字标从 `IMIND`+`DEBUGER`（全大写、中间留 0.35×字号空格）改为
+   **`Imind`+`Debugger`**（首字母大写、`GAP_RATIO=0` 无空格），双色保留（Imind 蓝 /
+   Debugger 橙）。
+3. **间距**：`home.tsx` 移除 logo 与输入框之间的 `height={1}` 间隔 box，间距从 2 行
+   减到 1 行（仅剩 prompt 的 `paddingTop={1}`）。
 
 ### 升级流程
 
