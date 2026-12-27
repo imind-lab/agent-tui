@@ -160,6 +160,17 @@ stdout 只写协议帧等硬性约束）以消费方主仓
    `paddingTop={1}`，间距减到 **0**（logo 紧贴输入框；输入框内部文字间距由 Prompt
    组件自身的 `paddingTop` 保留，不受影响）。
 
+**logo 间距根因修正（2026-12-28，用户反馈「依然有很大间距」）**：
+上述 padding 改动未消掉间距，真实根因在 `logo.tsx`：`Logo` 声明盒高按**源图纵横比**
+算（`round(width * srcH / srcW)`），但 `ImageRenderable.getFittedSize` 在
+`cellAspectRatio=2`（无像素分辨率终端的回退值）下把图像 fitted 成更矮的盒，
+`renderSelf` 又将图像**居中**放置 → 盒比图高时墨水下方留空白带（实测 6 行盒 /
+3 行墨水 / 空 3 行）。修正：声明盒高改为与 `getFittedSize` 一致的 fitted 公式
+`round(width / (srcW/srcH * 2))`，盒内无空白带；残留的 1 行是 Prompt 组件自身
+`paddingTop`（输入框内部边距，非 logo 与输入框间隔）。测试
+`test/component/logo.test.tsx` 新增「logo ink fills its box」从渲染树读实际节点
+高度断言 == fitted。
+
 ### 升级流程
 
 1. 拉新版本树与本仓库 diff，逐文件对照上表；
