@@ -8,10 +8,13 @@ import { createTuiResolvedConfig } from "../fixture/tui-runtime"
 import { TestTuiContexts } from "../fixture/tui-environment"
 import { logoImage } from "../../src/logo-pixels"
 
-// 0.9.19 ImageRenderable with the "blocks" protocol paints the PNG as
-// true-color block elements (U+2580..U+259F: █ ▀ ▄ ▌ ▐ ▘ ▝ ▖ ▗ ▘ … — the
-// renderer picks eighth/half/quarter blocks to raise effective resolution).
-// One cell per sub-pixel region, each carrying the PNG's own color.
+// 0.9.19 ImageRenderable with protocol="auto": image-capable terminals (Kitty /
+// Sixel) show the actual PNG; terminals without one fall back to the "blocks"
+// full-cell rendering — true-color block elements (U+2580..U+259F: █ ▀ ▄ ▌ ▐
+// ▘ ▝ ▖ ▗ … — the renderer picks eighth/half/quarter blocks to raise effective
+// resolution). One cell per sub-pixel region, each carrying the PNG's own color.
+// These tests run on the blocks fallback (the test terminal reports no image
+// protocol), so they assert the fallback's true-color block output.
 const isBlockGlyph = (ch: string) => {
   const cp = ch.codePointAt(0)!
   return cp >= 0x2580 && cp <= 0x259f

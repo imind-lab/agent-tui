@@ -20,12 +20,13 @@ class LogoImageRenderable extends ImageRenderable {
     super(ctx, {
       ...options,
       // Decode the generator's RGBA grid once; ImageRenderable scales it to the
-      // fitted cell box. "blocks" is the portable protocol — request it
-      // explicitly so the wordmark renders even on terminals without image
-      // protocols, instead of waiting on capability auto-detection.
+      // fitted cell box. "auto" lets the terminal's image protocol win where it
+      // exists (Kitty / Sixel show the actual PNG); terminals without one fall
+      // back to the "blocks" full-cell rendering. Hard-coding "blocks" would
+      // force the lossy block-glyph fallback even on image-capable terminals.
       source: createSource(),
       fit: options.fit ?? "fit",
-      protocol: options.protocol ?? "blocks",
+      protocol: options.protocol ?? "auto",
     })
   }
 }

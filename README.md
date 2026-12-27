@@ -73,7 +73,7 @@ stdout 只写协议帧等硬性约束）以消费方主仓
 | `src/logo.ts` | 仅保留背景脉冲用的 `go`/`marks`（首页 logo 已迁到 `src/logo-pixels.ts`，不再在此文件） |
 | `src/logo-pixels.ts` | **新增**：首页 logo 的真彩色像素数据 `logoImage`（RGBA8 字节，`scripts/generate-logo-pixels.py` 从 logo PNG 降采样生成；勿手改） |
 | `logo.png` | **新增**：首页 logo 的 PNG 源图（`scripts/generate-logo-pixels.py` 生成；像素数据的唯一事实来源） |
-| `src/component/logo.tsx` | 渲染改为 `ImageRenderable` 子类（`extend({ logo_image })`）把 `logoImage`（RGBA8）经 `NativeImage.fromRgba` 喂给官方图像渲染，`protocol="blocks"` 保底输出真彩色块字符（U+2580..U+259F）；`Logo({ width? })` 按请求宽度等比缩放。0.9.19 前的 `FrameBufferRenderable` 半块实现已退役 |
+| `src/component/logo.tsx` | 渲染改为 `ImageRenderable` 子类（`extend({ logo_image })`）把 `logoImage`（RGBA8）经 `NativeImage.fromRgba` 喂给官方图像渲染，`protocol="auto"`：支持图形协议的终端（Kitty/Sixel）显示真 PNG，不支持的回退 `blocks` 真彩色块字符（U+2580..U+259F）；`Logo({ width? })` 按请求宽度等比缩放。0.9.19 前的 `FrameBufferRenderable` 半块实现已退役 |
 | `scripts/generate-logo-pixels.py` | **新增**：PIL 字体栅格化 → 保存 `logo.png` → BOX 降采样到终端格 → 生成 `src/logo-pixels.ts` |
 | `src/brand.ts` | `BRAND_NAME = "ImindDebugger"` / `BRAND_VERSION = "0.1.0"`；注释注明 fork 来源 |
 | `src/routes/home.tsx` | StartupStatus：环境变量 `T32_TUI_STATUS` → `TUI_STATUS`；默认状态文件 `~/.agent-tui/tui_status.json`；删除 preflight 引用注释；logo 预留块高度 4 → 8（容纳图片 logo 的 8 个单元格行）；logo 宽度 = `Math.floor(promptMaxWidth() * 0.9)`（输入框宽度的 90%） |
@@ -141,6 +141,13 @@ stdout 只写协议帧等硬性约束）以消费方主仓
 **未处理项**：solid-js peer 警告（0.9.19 要求 `^1.9.12`，agent-tui 根
 `patchedDependencies` 钉 `solid-js@1.9.10`）目前仅警告未阻断，暂不处理；若后续
 阻断需评估 patch 拷贝或升 solid-js。
+
+**logo 协议修正（2026-12-28 排查）**：初版 `logo.tsx` 硬编码 `protocol="blocks"`，
+导致即使终端支持 Kitty/Sixel 图形协议也强制走块字符回退——而 blocks 回退对细笔画
+字标（IMINDDEBUGER 笔画宽 1-2 像素）会糊成色块、无法辨认字形（已在源分辨率 168×16
+下验证：decode 真 PNG 渲染同样是糊块，证明是 blocks 协议固有限制而非数据问题）。
+修正为 `protocol="auto"`：支持图形协议的终端显示真 PNG，不支持的回退 blocks。
+数据源（`logo-pixels.ts` ↔ `logo.png`）逐字节一致，无问题。
 
 ### 升级流程
 
