@@ -70,11 +70,13 @@ stdout 只写协议帧等硬性约束）以消费方主仓
 
 | 文件 | 相对上游的改动 |
 |---|---|
-| `src/logo.ts` | 首页方块字 wordmark 改为 `ImindDebugger`（`left = "Imind"` / `right = "Debugger"`） |
+| `src/logo.ts` | 首页 wordmark 改为 `ImindDebugger` 像素矩阵 `logoWordmark`（半块字符图片化；`scripts/generate-logo-pixels.py` 生成）；`go`/`marks` 保留（背景脉冲用） |
+| `src/component/logo.tsx` | 渲染改为半块字符「图片」像素（`█▀▄` 按矩阵着色），不再逐字符手拼方块字 |
+| `scripts/generate-logo-pixels.py` | **新增**：PIL 字体栅格化 → 降采样生成 `src/logo.ts` 的像素矩阵 |
 | `src/brand.ts` | `BRAND_NAME = "ImindDebugger"` / `BRAND_VERSION = "0.1.0"`；注释注明 fork 来源 |
 | `src/routes/home.tsx` | StartupStatus：环境变量 `T32_TUI_STATUS` → `TUI_STATUS`；默认状态文件 `~/.agent-tui/tui_status.json`；删除 preflight 引用注释 |
 | `src/util/presentation.ts` | 会话续接提示中性化（`agent -s <id>`，不再引产品名） |
-| `test/brand.test.ts` | **新增**：钉住品牌常量与首页 logo 文案 |
+| `test/brand.test.ts`、`test/component/logo.test.tsx` | **新增**：钉住品牌常量、logo 像素矩阵与首页渲染 |
 | `test/app-lifecycle.test.tsx`、`test/util/presentation.test.ts` | 随上述文案同步 |
 
 ### packages/opencode（编辑面）
