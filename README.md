@@ -2,8 +2,8 @@
 
 独立 TUI（终端界面）库：**opencode v1.19.5 的 fork / 提取**（MIT，见 `LICENSE`），
 把 opencode TUI 的界面本体与「直连宿主」（NDJSON 直连运输层）收敛为可独立复用的
-6 包 workspace。内部包名保留 `@opencode-ai/*` 不变；默认品牌为中性名
-`AgentTUI 0.1.0`（`packages/tui/src/brand.ts`，可随仓改）。
+6 包 workspace。内部包名保留 `@opencode-ai/*` 不变；品牌为
+`ImindDebugger 0.1.0`（`packages/tui/src/brand.ts`，可随仓改）。
 
 > 本仓库不是 opencode 的完整发行版：服务端、桌面端、Web 端等非 TUI 运行路径已
 > 裁剪，`attach` 只支持直连模式。上游基线、全部改动面与升级流程见「升级手册」。
@@ -28,7 +28,7 @@ bun install
 bun --cwd packages/opencode src/index.ts --version   # 冒烟：输出 local（未注入构建期版本常量），退出码 0
 ```
 
-> 品牌版本 `AgentTUI 0.1.0` 是编译期常量（`brand.ts`），与 tag `v0.1.0` 对齐；
+> 品牌文案 `ImindDebugger 0.1.0` 是编译期常量（`brand.ts`），版本号独立于发布 tag（当前 `v0.1.2`）；
 > CLI 的 `--version` 走 `@opencode-ai/core/installation/version`，未注入
 > `OPENCODE_VERSION` 时固定输出 `local`。
 
@@ -70,9 +70,11 @@ stdout 只写协议帧等硬性约束）以消费方主仓
 
 | 文件 | 相对上游的改动 |
 |---|---|
-| `src/brand.ts` | `BRAND_NAME = "AgentTUI"` / `BRAND_VERSION = "0.1.0"`；注释注明 fork 来源 |
+| `src/logo.ts` | 首页方块字 wordmark 改为 `ImindDebugger`（`left = "Imind"` / `right = "Debugger"`） |
+| `src/brand.ts` | `BRAND_NAME = "ImindDebugger"` / `BRAND_VERSION = "0.1.0"`；注释注明 fork 来源 |
 | `src/routes/home.tsx` | StartupStatus：环境变量 `T32_TUI_STATUS` → `TUI_STATUS`；默认状态文件 `~/.agent-tui/tui_status.json`；删除 preflight 引用注释 |
 | `src/util/presentation.ts` | 会话续接提示中性化（`agent -s <id>`，不再引产品名） |
+| `test/brand.test.ts` | **新增**：钉住品牌常量与首页 logo 文案 |
 | `test/app-lifecycle.test.tsx`、`test/util/presentation.test.ts` | 随上述文案同步 |
 
 ### packages/opencode（编辑面）
@@ -85,7 +87,7 @@ stdout 只写协议帧等硬性约束）以消费方主仓
 | `src/cli/tui/validate-session.ts` | **删除**（唯一调用方在已删分支） |
 | `src/cli/tui/direct.ts` | 仅注释与默认日志路径（`.agent-tui`）；spawn 行、帧循环、REST 关联表等逻辑不动 |
 | `src/cli/tui/plugin-host.ts` | **新增**：no-op 插件宿主（替代已删 `@/plugin/tui/runtime` 动态 import），签名不变 |
-| `src/cli/ui.ts` | `BRAND_NAME` / `BRAND_VERSION` 同步 `AgentTUI` / `0.1.0` |
+| `src/cli/ui.ts` | `BRAND_NAME` / `BRAND_VERSION` 同步 `ImindDebugger` / `0.1.0` |
 | `src/config/plugin.ts` | `@/plugin/shared` import 改本地 `./plugin-spec`（shared 已随裁剪删除） |
 
 ### 整目录裁剪（升级时保持删除，若上游重新引入先裁决再收编）
@@ -99,7 +101,7 @@ stdout 只写协议帧等硬性约束）以消费方主仓
 
 1. 拉新版本树与本仓库 diff，逐文件对照上表；
 2. 直连层（`direct.ts`、`attach.ts` 直连分支、`plugin-host.ts`）行为保持；
-3. 品牌 / 脚本名按 `brand.ts` / `script-name.ts` 中性化规则重放；
+3. 品牌 / logo / 脚本名按 `brand.ts` / `logo.ts` / `script-name.ts` 当前设定重放；
 4. 回归（见下）全绿 + 残留扫描零非白名单命中，再发新 tag。
 
 ## 回归
