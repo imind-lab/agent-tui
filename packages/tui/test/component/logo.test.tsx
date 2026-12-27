@@ -212,3 +212,11 @@ test("home.tsx keeps a one-row spacer between the logo and the prompt", async ()
   const between = source.slice(logoSlotEnd, promptBox)
   expect(between).toContain("<box height={1} flexShrink={0} />")
 })
+
+// The home logo spans 61.8% (golden ratio) of the prompt width (user request,
+// 2026-12-28). Pin the factor in home.tsx so a regression back to another ratio
+// fails here.
+test("home.tsx sizes the logo at 61.8% of the prompt width", async () => {
+  const source = await Bun.file(new URL("../../src/routes/home.tsx", import.meta.url)).text()
+  expect(source).toContain("promptMaxWidth() * 0.618")
+})
