@@ -171,6 +171,10 @@ stdout 只写协议帧等硬性约束）以消费方主仓
 `test/component/logo.test.tsx` 新增「logo ink fills its box」从渲染树读实际节点
 高度断言 == fitted。
 
+**间距回调（2026-12-28，用户反馈「距离又太近了」）**：fitted-height 修复后间距
+过近，`home.tsx` 在 logo 盒与 prompt 盒之间加回 `<box height={1} flexShrink={0} />`
+间隔（1 行）。测试「home.tsx keeps a one-row spacer」读源码断言该间隔存在。
+
 ### 升级流程
 
 1. 拉新版本树与本仓库 diff，逐文件对照上表；
