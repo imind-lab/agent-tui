@@ -196,3 +196,19 @@ test("logo ink fills its box (no blank band under the wordmark)", async () => {
     app.renderer.destroy()
   }
 })
+
+// The home route keeps exactly one blank row between the wordmark's ink and the
+// prompt (user request, 2026-12-28: "距离又太近了，增加1行间距"). The spacer lives in
+// home.tsx between the logo box and the prompt box; assert it is present in the
+// source so a regression that drops it fails here.
+test("home.tsx keeps a one-row spacer between the logo and the prompt", async () => {
+  const source = await Bun.file(new URL("../../src/routes/home.tsx", import.meta.url)).text()
+  // The logo slot closes, then UpdateNotification, then the spacer, then the
+  // prompt box. Pin the spacer between the logo block and the prompt block.
+  const logoSlotEnd = source.indexOf("</pluginRuntime.Slot>", source.indexOf('name="home_logo"'))
+  const promptBox = source.indexOf('maxWidth={promptMaxWidth()} zIndex={1000}', logoSlotEnd)
+  expect(logoSlotEnd).toBeGreaterThan(-1)
+  expect(promptBox).toBeGreaterThan(logoSlotEnd)
+  const between = source.slice(logoSlotEnd, promptBox)
+  expect(between).toContain("<box height={1} flexShrink={0} />")
+})

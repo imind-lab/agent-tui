@@ -89,6 +89,9 @@ export function Home() {
           </pluginRuntime.Slot>
         </box>
         <UpdateNotification width={logoWidth()} />
+        {/* One blank row between the wordmark and the prompt (user request,
+            2026-12-28: the zero-gap spacing read as too tight). */}
+        <box height={1} flexShrink={0} />
         <box width="100%" maxWidth={promptMaxWidth()} zIndex={1000} flexShrink={0}>
           <pluginRuntime.Slot name="home_prompt" mode="replace" ref={bind}>
             <Prompt ref={bind} right={<pluginRuntime.Slot name="home_prompt_right" />} placeholders={placeholder} />
