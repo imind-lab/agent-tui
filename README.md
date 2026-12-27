@@ -70,13 +70,15 @@ stdout 只写协议帧等硬性约束）以消费方主仓
 
 | 文件 | 相对上游的改动 |
 |---|---|
-| `src/logo.ts` | 首页 wordmark 改为 `ImindDebugger` 像素矩阵 `logoWordmark`（半块字符图片化；`scripts/generate-logo-pixels.py` 生成）；`go`/`marks` 保留（背景脉冲用） |
-| `src/component/logo.tsx` | 渲染改为半块字符「图片」像素（`█▀▄` 按矩阵着色），不再逐字符手拼方块字 |
-| `scripts/generate-logo-pixels.py` | **新增**：PIL 字体栅格化 → 降采样生成 `src/logo.ts` 的像素矩阵 |
+| `src/logo.ts` | 仅保留背景脉冲用的 `go`/`marks`（首页 logo 已迁到 `src/logo-pixels.ts`，不再在此文件） |
+| `src/logo-pixels.ts` | **新增**：首页 logo 的真彩色像素数据 `logoImage`（RGBA8 字节，`scripts/generate-logo-pixels.py` 从 logo PNG 降采样生成；勿手改） |
+| `logo.png` | **新增**：首页 logo 的 PNG 源图（`scripts/generate-logo-pixels.py` 生成；像素数据的唯一事实来源） |
+| `src/component/logo.tsx` | 渲染改为 `FrameBufferRenderable` 子类把 `logoImage` 画成真彩色半块字符（▀/█/▄），即「直接显示一张图片」；不再逐字符手拼方块字 |
+| `scripts/generate-logo-pixels.py` | **新增**：PIL 字体栅格化 → 保存 `logo.png` → BOX 降采样到终端格 → 生成 `src/logo-pixels.ts` |
 | `src/brand.ts` | `BRAND_NAME = "ImindDebugger"` / `BRAND_VERSION = "0.1.0"`；注释注明 fork 来源 |
-| `src/routes/home.tsx` | StartupStatus：环境变量 `T32_TUI_STATUS` → `TUI_STATUS`；默认状态文件 `~/.agent-tui/tui_status.json`；删除 preflight 引用注释 |
+| `src/routes/home.tsx` | StartupStatus：环境变量 `T32_TUI_STATUS` → `TUI_STATUS`；默认状态文件 `~/.agent-tui/tui_status.json`；删除 preflight 引用注释；logo 预留块高度 4 → 8（容纳图片 logo 的 8 个单元格行） |
 | `src/util/presentation.ts` | 会话续接提示中性化（`agent -s <id>`，不再引产品名） |
-| `test/brand.test.ts`、`test/component/logo.test.tsx` | **新增**：钉住品牌常量、logo 像素矩阵与首页渲染 |
+| `test/brand.test.ts`、`test/component/logo.test.tsx` | **新增**：钉住品牌常量、logo 像素数据形状与首页真彩色渲染 |
 | `test/app-lifecycle.test.tsx`、`test/util/presentation.test.ts` | 随上述文案同步 |
 
 ### packages/opencode（编辑面）
@@ -103,7 +105,7 @@ stdout 只写协议帧等硬性约束）以消费方主仓
 
 1. 拉新版本树与本仓库 diff，逐文件对照上表；
 2. 直连层（`direct.ts`、`attach.ts` 直连分支、`plugin-host.ts`）行为保持；
-3. 品牌 / logo / 脚本名按 `brand.ts` / `logo.ts` / `script-name.ts` 当前设定重放；
+3. 品牌 / logo / 脚本名按 `brand.ts` / `logo-pixels.ts`（+ `logo.png`）/ `script-name.ts` 当前设定重放；
 4. 回归（见下）全绿 + 残留扫描零非白名单命中，再发新 tag。
 
 ## 回归
