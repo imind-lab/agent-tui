@@ -304,4 +304,64 @@ describe("transport level: createDirectTransport + stub", () => {
     const res = await transport.fetch(`${MARKER_URL}/session`)
     expect(res.status, "坏字节之后的请求仍应正常应答").toBe(200)
   })
+
+  test("events.subscribe 支持多个订阅者：后订阅者不覆盖前订阅者，各自退订互不影响", async () => {
+    // 单槽 handler（`handler = onEvent`）会让第二个订阅者顶掉第一个，且任一
+    // 退订都把共享槽置 null，另一个订阅者当场静默失聪。SDK 侧今天只有一个
+    // 调用方，所以这是潜伏缺陷——但 EventSource 的形状承诺的是「订阅」，
+    // 不是「注册唯一监听器」。
+    const transport = await makeTransport()
+    const first: any[] = []
+    const second: any[] = []
+    const unsubFirst = await transport.events.subscribe((ev: any) => first.push(ev))
+    const unsubSecond = await transport.events.subscribe((ev: any) => second.push(ev))
+
+    const child = (transport as any).child as { stdin: { write(s: string): boolean } }
+    child.stdin.write(JSON.stringify({ kind: "replay" }) + "\n")
+    await waitFor(
+      () => first.some((e) => e.payload?.type === "session.updated"),
+      3000,
+      "第一个订阅者收到回放帧",
+    )
+    await waitFor(
+      () => second.some((e) => e.payload?.type === "session.updated"),
+      3000,
+      "第二个订阅者收到回放帧",
+    )
+
+    // 第一个退订后，第二个必须照常收到后续事件（单槽实现下 unsubFirst 会把
+    // 共享 handler 置 null，第二个订阅者从此收不到任何东西）。
+    unsubFirst()
+    child.stdin.write(JSON.stringify({ kind: "replay" }) + "\n")
+    const before = second.length
+    await waitFor(() => second.length > before, 3000, "第一个退订后第二个订阅者仍收到事件")
+    unsubSecond()
+  })
+
+  test("回放缓冲逐事件隔离：某个事件抛错不丢后续事件，subscribe 仍返回可用退订", async () => {
+    // hello 之前到达的事件进缓冲，subscribe 到达时补发。裸 for 循环里一个
+    // 抛错会（a）丢掉剩余缓冲事件，(b) 从 subscribe 抛出去——调用方拿不到
+    // 退订函数，handler 永久泄漏。实时路径已有单帧隔离，回放路径必须对齐。
+    const transport = await makeTransport()
+    const child = (transport as any).child as { stdin: { write(s: string): boolean } }
+    // 先把两条回放帧塞进缓冲：subscribe 之前 handler 为空，事件只能进 pending。
+    child.stdin.write(JSON.stringify({ kind: "replay" }) + "\n")
+    child.stdin.write(JSON.stringify({ kind: "replay" }) + "\n")
+    await sleep(200) // 让两帧先进 pending（此时无订阅者）
+
+    const seen: string[] = []
+    let unsub: (() => void) | undefined
+    await expect(async () => {
+      unsub = await transport.events.subscribe((ev: any) => {
+        seen.push(String(ev.payload?.type))
+        if (seen.length === 1) throw new Error("handler boom")
+      })
+    }).not.toThrow()
+    // subscribe 必须仍然交出退订函数（抛错路径下旧实现直接没返回值）
+    expect(typeof unsub).toBe("function")
+    // 抛错的那条之后，缓冲里的其余事件一条都不能丢
+    expect(seen).toContain("session.updated")
+    expect(seen.filter((t) => t === "session.updated").length).toBeGreaterThanOrEqual(2)
+    unsub!()
+  })
 })

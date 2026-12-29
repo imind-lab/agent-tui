@@ -79,7 +79,10 @@ export async function createDirectTransport(): Promise<DirectTransport> {
   // 缓冲，subscribe 到达时补发，避免连接就绪信号在订阅建立前丢失。
   const lines = readline.createInterface({ input: child.stdout })
   const pending: GlobalEvent[] = []
-  let handler: ((event: GlobalEvent) => void) | null = null
+  // 订阅者集合，不是单槽：`handler = onEvent` 会让第二个订阅者顶掉第一个，
+  // 且任一退订把共享槽置 null，另一个订阅者当场静默失聪。SDK 今天只有一个
+  // 调用方，但 EventSource 承诺的是「订阅」语义。
+  const handlers = new Set<(event: GlobalEvent) => void>()
 
   // REST 请求/应答关联表（id → settle）。
   let restSeq = 0
@@ -87,6 +90,15 @@ export async function createDirectTransport(): Promise<DirectTransport> {
     number,
     { resolve: (reply: RestReply) => void; reject: (err: Error) => void }
   >()
+
+  /** 把在飞的 REST 请求全部 reject 并清空关联表；返回被落定的条数。 */
+  function settleAllPendingRest(err: Error): number {
+    if (pendingRest.size === 0) return 0
+    const entries = [...pendingRest.values()]
+    pendingRest.clear()
+    for (const { reject } of entries) reject(err)
+    return entries.length
+  }
 
   function sendRest(method: string, pathname: string, query: Record<string, string>, body?: unknown) {
     const id = ++restSeq
@@ -205,18 +217,38 @@ export async function createDirectTransport(): Promise<DirectTransport> {
     if (kind === "event") {
       const event = frame["frame"] as GlobalEvent | undefined
       if (!event || typeof event !== "object") return
-      if (handler) handler(event)
-      else pending.push(event)
+      if (handlers.size > 0) {
+        for (const handler of [...handlers]) {
+          // 单个订阅者抛错不得连累其余订阅者，也不得打断帧循环
+          // （与实时路径的单帧隔离同一纪律）。
+          try {
+            handler(event)
+          } catch {
+            // 订阅者的错归订阅者
+          }
+        }
+      } else {
+        pending.push(event)
+      }
     }
   })
 
   const events: EventSource = {
     subscribe: async (onEvent) => {
-      handler = onEvent
+      handlers.add(onEvent)
       const buffered = pending.splice(0, pending.length)
-      for (const event of buffered) onEvent(event)
+      for (const event of buffered) {
+        // 逐事件隔离，与实时路径一致：裸 for 循环里一个抛错会（a）丢掉剩余
+        // 缓冲事件，(b) 从 subscribe 抛出去——调用方拿不到退订函数，handler
+        // 永久泄漏在 handlers 里。缓冲已整批取出，出错也要把退订交回去。
+        try {
+          onEvent(event)
+        } catch {
+          // 该事件的错归订阅者，其余事件继续
+        }
+      }
       return () => {
-        if (handler === onEvent) handler = null
+        handlers.delete(onEvent)
       }
     },
   }
