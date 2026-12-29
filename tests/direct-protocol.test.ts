@@ -291,6 +291,26 @@ describe("transport level: createDirectTransport + stub", () => {
     expect(String((settled as Error).message)).toContain("direct 后端已退出")
   })
 
+  test("后端退出后新建的 rest 请求立即失败：不挂到 30s 超时", async () => {
+    // 与上一条互补：上一条覆盖「退出时在飞」的请求（exit 处理器兜底），这条
+    // 覆盖「退出之后才创建」的请求——exit 处理器已经跑完，没有任何东西再会
+    // 落定它。bun 对已死子进程的 stdin.write() 静默丢弃并返回 true（不抛、
+    // 不发 'error'），所以 sendRest 只靠 try/catch + error 监听器兜不住。
+    const transport = await makeTransport()
+    transport.child.stdin.write(JSON.stringify({ kind: "die" }) + "\n")
+    await waitFor(() => transport.child.exitCode !== null, 3000, "stub 退出")
+    // 后端已死之后再发：这条请求从未进过 pendingRest，exit 处理器管不到它。
+    const started = Date.now()
+    const settled = await Promise.race([
+      transport.fetch(`${MARKER_URL}/session`).catch((e: unknown) => e),
+      sleep(3000).then(() => "HUNG" as const),
+    ])
+    expect(settled, "后端已死时新建请求应立即落定（而非挂满 30s 超时）").not.toBe("HUNG")
+    expect(settled).toBeInstanceOf(Error)
+    expect(String((settled as Error).message)).toContain("direct 后端已退出")
+    expect(Date.now() - started, "落定应当是即时的，不是等超时").toBeLessThan(2000)
+  })
+
   test("stdin 非法 UTF-8（GBK 字节）不打断帧流：坏行被忽略，后续请求仍应答", async () => {
     // 契约（CLAUDE.md「直连协议契约」）：stdin 逐行 UTF-8 解码，坏字节以 U+FFFD
     // 顶替，不抛异常、不断帧流。这里把 GBK 字节（"内程" 的 GBK 编码）直接写进

@@ -48,7 +48,16 @@ export async function createDirectTransport(): Promise<DirectTransport> {
   // ERR_STREAM_WRITE_AFTER_END on a late write); with no listener they become
   // uncaught exceptions. The try/catch around child.stdin.write only catches
   // synchronous throws, so attach handlers here too.
-  child.stdin?.on("error", () => {})
+  //
+  // A stdin failure also means the backend is unreachable, so settle anything
+  // still in flight instead of no-oping: those requests would otherwise wait
+  // out REST_TIMEOUT_MS. This is belt-and-braces — under bun a write to a dead
+  // child's stdin is silently discarded without emitting 'error' at all (which
+  // is why sendRest also checks `child.stdin.writable` up front) — but on a
+  // runtime that does emit it, settling here is the correct behaviour.
+  child.stdin?.on("error", () => {
+    settleAllPendingRest(new Error("direct 后端已退出"))
+  })
   child.stdout?.on("error", () => {})
   child.stderr?.on("error", () => {})
 
@@ -102,6 +111,16 @@ export async function createDirectTransport(): Promise<DirectTransport> {
 
   function sendRest(method: string, pathname: string, query: Record<string, string>, body?: unknown) {
     const id = ++restSeq
+    // The backend is gone, so this request can never be answered. Settle it
+    // here rather than registering it: bun silently discards a write to a dead
+    // child's stdin and returns true — no synchronous throw and no async
+    // 'error' event — so neither the try/catch below nor the stdin error
+    // listener can catch it. Without this check the request would hang for the
+    // full REST_TIMEOUT_MS (30s), and the `exit` handler cannot help because it
+    // already ran before this request existed.
+    if (childExited || !child.stdin.writable) {
+      return Promise.reject(new Error("direct 后端已退出"))
+    }
     return new Promise<RestReply>((resolve, reject) => {
       const timer = setTimeout(() => {
         if (pendingRest.delete(id)) reject(new Error(`rest 超时: ${method} ${pathname}`))
@@ -152,6 +171,11 @@ export async function createDirectTransport(): Promise<DirectTransport> {
     })
   }) as typeof fetch
 
+  // Track exit so cleanup does not wait 2000ms for an exit event that already
+  // fired (a backend that crashed mid-session), and so it does not kill a dead
+  // pid. Declared above `sendRest`, which reads it to settle requests made
+  // after the backend is already gone.
+  let childExited = false
   let helloDone = false
   let resolveHello!: () => void
   let rejectHello!: (err: Error) => void
@@ -164,10 +188,6 @@ export async function createDirectTransport(): Promise<DirectTransport> {
     HELLO_TIMEOUT_MS,
   )
   child.once("error", (err) => rejectHello(err))
-  // Track exit so cleanup does not wait 2000ms for an exit event that already
-  // fired (a backend that crashed mid-session), and so it does not kill a dead
-  // pid.
-  let childExited = false
   child.once("exit", (code) => {
     childExited = true
     clearTimeout(helloTimer)
@@ -175,10 +195,7 @@ export async function createDirectTransport(): Promise<DirectTransport> {
       rejectHello(new Error(`direct 后端提前退出 (exit code=${code})`))
     } else {
       // hello 之后退出：把还在等的 REST 请求全部 reject，避免挂死
-      for (const { reject } of pendingRest.values()) {
-        reject(new Error(`direct 后端已退出 (exit code=${code})`))
-      }
-      pendingRest.clear()
+      settleAllPendingRest(new Error(`direct 后端已退出 (exit code=${code})`))
     }
   })
 
