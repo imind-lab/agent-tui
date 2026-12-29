@@ -220,9 +220,11 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
       // Shared teardown for every shutdown path. 0.9.19 destroys synchronously,
       // so scoped cleanup runs during `destroyRenderer`; `exiting` is set first
       // so the session route keeps its epilogue instead of treating teardown as
-      // a navigation away. (Verified: the epilogue is *not* printed on SIGHUP
-      // either way — see the SIGHUP test — so this keeps the two paths
-      // consistent rather than restoring a lost hint.)
+      // a navigation away. SIGHUP now goes through this same teardown (it used
+      // to call destroyRenderer directly), so an SSH drop prints the resume
+      // hint the same way app.exit does — "SIGHUP preserves the session epilogue
+      // like app.exit does" in test/app-lifecycle.test.tsx asserts exactly that
+      // (the hint IS in stdout), not the reverse.
       const teardown = () => {
         exit.exiting = true
         destroyRenderer(renderer)
