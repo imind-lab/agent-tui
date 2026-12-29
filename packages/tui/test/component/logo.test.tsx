@@ -154,6 +154,74 @@ test("home logo respects the requested width inside the reserved home block", as
   }
 })
 
+// Fork-held exemption (2026-12-29): the home logo stays a real image, painted by
+// 0.9.19's ImageRenderable, NOT the retired 0.4.5-era half-block (▀/█/▄) hack.
+// The tests above would still pass if a future edit silently reconnected the
+// legacy half-block path, so pin it from both ends: the mounted node's source
+// must be a NativeImage built from logo-pixels' RGBA grid, the protocol must
+// stay "auto" (an explicit "blocks" would force the lossy fallback even on
+// image-capable terminals), and the component must not import the half-block
+// wordmarks.
+test("logo stays an ImageRenderable image, not the half-block fallback", async () => {
+  const app = await mountLogo(60)
+  try {
+    await app.renderOnce()
+    // ImageRenderable resolves its source asynchronously; give the decode a
+    // beat and repaint before capturing (matches the render probe).
+    await Bun.sleep(300)
+    await app.renderOnce()
+    await app.flush()
+    const nodes: unknown[] = []
+    const walk = (node: unknown): void => {
+      if (!node || typeof node !== "object") return
+      nodes.push(node)
+      const kids = (node as { getChildren?: () => unknown[] }).getChildren?.()
+      if (Array.isArray(kids)) for (const kid of kids) walk(kid)
+    }
+    walk(app.renderer.root)
+    // Typed structurally: @opentui/core's ImageRenderable declares `source` as a
+    // getter returning ImageRenderableSource, which does not carry info().
+    type ImageNode = {
+      source: { info(): { width: number; height: number; format: string } } | undefined
+      protocol: string
+      image: { info(): { width: number; height: number; format: string } }
+    }
+    const imageNodes = nodes.filter(
+      (n): n is ImageNode =>
+        !!n &&
+        typeof n === "object" &&
+        typeof (n as { getFittedSize?: unknown }).getFittedSize === "function",
+    )
+    expect(imageNodes.length).toBe(1)
+    const node = imageNodes[0]!
+    // The source is a NativeImage built from the generator's grid, i.e.
+    // NativeImage.fromRgba's product — not a frame buffer of half-block
+    // characters. (Matched structurally: the bundle renames the class, so an
+    // `instanceof` or a constructor-name check would pin the minifier instead.)
+    const sourceInfo = node.source!.info()
+    expect(sourceInfo.width).toBe(logoImage.width)
+    expect(sourceInfo.height).toBe(logoImage.height)
+    expect(sourceInfo.format).toBe("raw-rgba")
+    // Decoded and handed to ImageRenderable, not left as a pending load.
+    const info = node.image!.info()
+    expect(info.width).toBe(logoImage.width)
+    expect(info.height).toBe(logoImage.height)
+    expect(info.format).toBe("raw-rgba")
+    // "auto" lets the terminal's image protocol win; hard-coding "blocks" would
+    // pin the lossy glyph fallback on every terminal.
+    expect(node.protocol).toBe("auto")
+  } finally {
+    app.renderer.destroy()
+  }
+
+  // And the component must not be wired back to the legacy half-block wordmarks.
+  // `logo.ts` still exists for the BgPulse animation (it exports `go`), so the
+  // guard is the import of the half-block wordmark binding, not the file's
+  // existence. Matches both the historical `logo` and `logoWordmark` names.
+  const source = await Bun.file(new URL("../../src/component/logo.tsx", import.meta.url)).text()
+  expect(source).not.toMatch(/from\s*"\.\.\/logo"[^;\n]*;?\s*$/m)
+})
+
 // The wordmark's ink must fill its box top-to-bottom: ImageRenderable centers
 // the fitted image inside the paint box, so a box taller than the fitted image
 // leaves a blank band under the wordmark — the "gap" between the logo and the
