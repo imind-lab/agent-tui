@@ -1,0 +1,222 @@
+{
+  "scripts/classify-fork-diff.ts": {
+    "category": "host",
+    "note": "fork 自有：分类门禁脚本本身（Task 1 产物）"
+  },
+  "scripts/classification-manifest.json": {
+    "category": "host",
+    "note": "fork 自有：分类清单本身（Task 1 产物）"
+  },
+  "scripts/classify-fork-diff.test.ts": {
+    "category": "host",
+    "note": "fork 自有：分类门禁测试（Task 1 产物）"
+  },
+  "packages/tui/src/util/presentation.ts": {
+    "category": "host",
+    "note": "唯一嵌在上游文件里的品牌逻辑：resume hint 指向 trace32-agent（父仓 Cargo.toml 真实二进制名）"
+  },
+  "packages/tui/src/brand.ts": {
+    "category": "host",
+    "note": "品牌常量 SudoDebugger → ImindDebugger（fork 品牌唯一来源）"
+  },
+  "packages/tui/src/routes/home.tsx": {
+    "category": "fork-held",
+    "note": "用户拍板豁免：logo 61.8% 黄金比例宽度、间距、TUI_STATUS 通用化"
+  },
+  "packages/tui/src/component/logo.tsx": {
+    "category": "fork-held",
+    "note": "用户拍板豁免：ImageRenderable 真彩 PNG logo 渲染"
+  },
+  "packages/tui/src/logo.ts": {
+    "category": "fork-held",
+    "note": "用户拍板豁免：logo 像素/字形数据"
+  },
+  "packages/tui/src/logo-pixels.ts": {
+    "category": "fork-held",
+    "note": "用户拍板豁免：logo PNG 降采样像素数据（生成脚本产物）"
+  },
+  "packages/tui/logo.png": {
+    "category": "fork-held",
+    "note": "用户拍板豁免：logo PNG 源图"
+  },
+  "packages/tui/scripts/generate-logo-pixels.py": {
+    "category": "fork-held",
+    "note": "用户拍板豁免：logo 像素生成脚本"
+  },
+  "packages/tui/test/brand.test.ts": {
+    "category": "host",
+    "note": "fork 自有测试：品牌常量"
+  },
+  "packages/tui/test/component/logo.test.tsx": {
+    "category": "host",
+    "note": "fork 自有测试：logo 渲染"
+  },
+  "packages/opencode/src/index.test.ts": {
+    "category": "host",
+    "note": "fork 自有测试：scriptName 同源 + 中性 --version"
+  },
+  "tests/direct-protocol.test.ts": {
+    "category": "host",
+    "note": "fork 自有测试：直连 NDJSON 线协议契约"
+  },
+  "examples/stub-backend.ts": {
+    "category": "host",
+    "note": "fork 自有：直连协议测试桩后端"
+  },
+  "packages/tui/test/app-lifecycle.test.tsx": {
+    "category": "host",
+    "note": "fork 测试：epilogue resume hint 指向 trace32-agent + SIGHUP teardown"
+  },
+  "packages/tui/test/util/presentation.test.ts": {
+    "category": "host",
+    "note": "fork 测试：resume hint 二进制名断言"
+  },
+  "packages/tui/src/app.tsx": {
+    "category": "opentui-adaptation",
+    "note": "0.9.19：safeTerminalTitle、exiting teardown 共享、exitFn"
+  },
+  "packages/tui/src/context/exit.tsx": {
+    "category": "opentui-adaptation",
+    "note": "0.9.19：Exit 类型加 exiting 标志（同步 teardown 区分导航/关闭）"
+  },
+  "packages/tui/src/context/theme.tsx": {
+    "category": "opentui-adaptation",
+    "note": "0.9.19：generateSyntax/SubtleSyntax 需显式 resource owner"
+  },
+  "packages/tui/src/theme/index.ts": {
+    "category": "opentui-adaptation",
+    "note": "0.9.19：SyntaxStyle.fromTheme 必须传 owner"
+  },
+  "packages/tui/src/util/renderer.ts": {
+    "category": "opentui-adaptation",
+    "note": "0.9.19：safeTerminalTitle 吞 InvalidPhase（session 关闭后 setTerminalTitle 抛错）"
+  },
+  "packages/tui/src/util/scroll.ts": {
+    "category": "opentui-adaptation",
+    "note": "0.9.19：getScrollAcceleration 接受 Record<string, unknown> 视图"
+  },
+  "packages/tui/src/ui/dialog-select.tsx": {
+    "category": "opentui-adaptation",
+    "note": "0.9.19：全局 requestAnimationFrame polyfill 移除，改 renderer 实例"
+  },
+  "packages/tui/src/feature-plugins/system/diff-viewer.tsx": {
+    "category": "opentui-adaptation",
+    "note": "0.9.19：requestAnimationFrame → renderer.requestAnimationFrame"
+  },
+  "packages/tui/src/feature-plugins/system/diff-viewer-file-tree.tsx": {
+    "category": "opentui-adaptation",
+    "note": "0.9.19：requestAnimationFrame → renderer.requestAnimationFrame"
+  },
+  "packages/tui/src/routes/session/index.tsx": {
+    "category": "opentui-adaptation",
+    "note": "0.9.19：epilogue exiting 守卫、generateSubtleSyntax owner、internalBlockMode 移除"
+  },
+  "packages/tui/src/component/prompt/index.tsx": {
+    "category": "opentui-adaptation",
+    "note": "0.9.19：getLayoutNode().markDirty() 移除（insertText 内部已 requestRender）"
+  },
+  "packages/tui/test/cli/tui/diff-viewer.test.tsx": {
+    "category": "opentui-adaptation",
+    "note": "0.9.19：useBindings 走 reactive layer-slot，测试 harness 合并 live keymap 查询"
+  },
+  "packages/tui/test/cli/tui/__snapshots__/inline-tool-wrap-snapshot.test.tsx.snap": {
+    "category": "opentui-adaptation",
+    "note": "0.9.19：嵌套 box padding 累加导致快照缩进变化"
+  },
+  "packages/tui/test/no-model-connect-command.test.tsx": {
+    "category": "opentui-adaptation",
+    "note": "0.9.19：createTestRenderer 移除 useThread 参数"
+  },
+  "packages/tui/test/util/renderer.test.ts": {
+    "category": "opentui-adaptation",
+    "note": "0.9.19：safeTerminalTitle InvalidPhase 测试"
+  },
+  "packages/opencode/src/index.ts": {
+    "category": "prune-trim",
+    "note": "裁剪：CLI 命令面缩到 attach + scriptName 常量同源"
+  },
+  "packages/opencode/src/cli/cmd/attach.ts": {
+    "category": "prune-trim",
+    "note": "裁剪：HTTP/mini/replay 分支移除，只留直连模式"
+  },
+  "packages/opencode/src/config/plugin.ts": {
+    "category": "prune-trim",
+    "note": "裁剪：plugin spec 解析函数就地搬入 plugin-spec.ts"
+  },
+  "packages/opencode/src/cli/tui/direct.ts": {
+    "category": "prune-trim",
+    "note": "裁剪：直连运输层（fork 宿主核心，保持裁剪态）"
+  },
+  "packages/opencode/src/cli/ui.ts": {
+    "category": "prune-trim",
+    "note": "裁剪：BRAND_NAME 同步 ImindDebugger（保持裁剪态）"
+  },
+  "packages/opencode/src/cli/script-name.ts": {
+    "category": "host",
+    "note": "fork 自有：scriptName 中性常量唯一来源（agent-tui）"
+  },
+  "packages/opencode/src/cli/tui/plugin-host.ts": {
+    "category": "host",
+    "note": "fork 自有：直连宿主精简插件宿主（setupSlots 保留）"
+  },
+  "packages/opencode/src/config/plugin-spec.ts": {
+    "category": "host",
+    "note": "fork 自有：plugin spec 解析纯函数（自 @/plugin/shared 搬入）"
+  },
+  "packages/core/src/effect/app-node-builder.ts": {
+    "category": "prune-trim",
+    "note": "裁剪：location service map 自动装配分支移除（保持裁剪态）"
+  },
+  "packages/core/src/effect/app-node-platform.ts": {
+    "category": "prune-trim",
+    "note": "裁剪：requestExecutor/llmClient 全局节点移除（llm 包已裁）"
+  },
+  "packages/core/src/schema.ts": {
+    "category": "prune-trim",
+    "note": "裁剪：schema 原语 re-export 移除（schema 包已裁）"
+  },
+  "packages/plugin/src/index.ts": {
+    "category": "prune-trim",
+    "note": "裁剪：v1 服务端插件 API 面移除，只留 TUI 宿主消费的类型"
+  },
+  "package.json": {
+    "category": "prune-trim",
+    "note": "裁剪：workspaces 钉 6 包、catalog opentui 0.4.5→0.9.19、devDeps 裁剪"
+  },
+  "packages/core/package.json": {
+    "category": "prune-trim",
+    "note": "裁剪：依赖面缩到叶子子模块所需"
+  },
+  "packages/opencode/package.json": {
+    "category": "prune-trim",
+    "note": "裁剪：依赖/脚本面缩到直连宿主所需"
+  },
+  "packages/opencode/bunfig.toml": {
+    "category": "prune-trim",
+    "note": "裁剪：[test] preload 段移除（test/preload.ts 已裁）"
+  },
+  "packages/opencode/tsconfig.json": {
+    "category": "prune-trim",
+    "note": "裁剪：@test/* path 映射移除（test 面已裁）"
+  },
+  "packages/plugin/package.json": {
+    "category": "prune-trim",
+    "note": "裁剪：exports/依赖缩到 TUI 宿主导出面"
+  },
+  "packages/sdk/js/package.json": {
+    "category": "prune-trim",
+    "note": "裁剪：exports/依赖缩到 v2 生成码所需"
+  },
+  "packages/ui/package.json": {
+    "category": "prune-trim",
+    "note": "裁剪：构建面缩到音频资源所需"
+  },
+  "bun.lock": {
+    "category": "prune-trim",
+    "note": "裁剪：lockfile 随 6 包 workspace + opentui 0.9.19 重生成"
+  },
+  "README.md": {
+    "category": "host",
+    "note": "fork 自有：直连模式文档、升级手册、品牌说明"
+  }
+}
