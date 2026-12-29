@@ -6,7 +6,8 @@
 `ImindDebugger 0.1.0`（`packages/tui/src/brand.ts`，可随仓改）。
 
 > 本仓库不是 opencode 的完整发行版：服务端、桌面端、Web 端等非 TUI 运行路径已
-> 裁剪，`attach` 只支持直连模式。上游基线、全部改动面与升级流程见「升级手册」。
+> 裁剪，`attach` 只支持直连模式。上游基线、改动面分类（唯一事实来源
+> `scripts/classification-manifest.json`）与升级流程见「升级手册」。
 
 ## Workspace
 
@@ -63,124 +64,233 @@ stdout 只写协议帧等硬性约束）以消费方主仓
 ## 升级手册（fork 维护）
 
 上游基线：**opencode v1.19.5**（骨架 commit `593ec8a` 的 vendored 全树）。
-升级时把新版本树与本仓库 diff，逐文件对照下列清单——这是相对上游的**全部**
-改动面；清单外的文件应保持与上游逐字节一致。
 
-### packages/tui（编辑面）
+### 事实来源：分类清单，不是本节
 
-| 文件 | 相对上游的改动 |
+相对上游的改动面按五个语义类别归档，**唯一事实来源是
+`scripts/classification-manifest.json`**（人工维护的分类表）+ 它的门禁
+`scripts/classify-fork-diff.ts`。本节五段是从清单**派生**的导读：每段列出的
+路径都能在清单里按类别查到；段外的路径保持与上游逐字节一致。
+
+```bash
+bun scripts/classify-fork-diff.ts    # 门禁：任何「有差异却未分类」的文件 → exit 1
+```
+
+清单与 git 的对应关系（基线 `593ec8a` → HEAD，共 3474 条差异）：
+
+| 状态 | 条数 | 分类方式 |
+|---|---|---|
+| `M` 修改 | 40 | 逐条 manifest entry（每条都落在下面五段之一） |
+| `A` 新增 | 17 | 逐条 manifest entry（11 条 `host` + 6 条 `fork-held`） |
+| `D` 删除 | 3417 | **无 manifest entry**：结构性规则自动归 `prune-trim`（见第 5 段） |
+
+> 本节不假装自己是「全部改动面」的权威列表——它是清单的导读。要看权威列表、
+> 或要判断某个新差异该归哪类，读 `scripts/classification-manifest.json`；
+> 门禁会替你抓住漏分类的文件。
+
+### 1. 隔离层（category `host`，18 条）
+
+fork 自有代码：品牌、宿主接线、fork 自有测试与工具。
+
+**动作**：整段保留 fork 版。**上游升级不会碰这些文件**（它们要么上游不存在，
+要么上游版本与 fork 版按设计分叉）；升级后只需确认清单分类没漂。
+
+#### 1a. `host/` 目录（隔离层落点）
+
+仓内**只有** `packages/tui/src/host/` 一个 `host/` 目录
+（`packages/opencode/src/cli/host/` 不存在），且它**只有一个文件**：
+
+| 文件 | 内容 |
 |---|---|
-| `src/logo.ts` | 仅保留背景脉冲用的 `go`/`marks`（首页 logo 已迁到 `src/logo-pixels.ts`，不再在此文件） |
-| `src/logo-pixels.ts` | **新增**：首页 logo 的真彩色像素数据 `logoImage`（RGBA8 字节，`scripts/generate-logo-pixels.py` 从 logo PNG 降采样生成；勿手改） |
-| `logo.png` | **新增**：首页 logo 的 PNG 源图（`scripts/generate-logo-pixels.py` 生成；像素数据的唯一事实来源） |
-| `src/component/logo.tsx` | 渲染改为 `ImageRenderable` 子类（`extend({ logo_image })`）把 `logoImage`（RGBA8）经 `NativeImage.fromRgba` 喂给官方图像渲染，`protocol="auto"`：支持图形协议的终端（Kitty/Sixel）显示真 PNG，不支持的回退 `blocks` 真彩色块字符（U+2580..U+259F）；`Logo({ width? })` 按请求宽度等比缩放。0.9.19 前的 `FrameBufferRenderable` 半块实现已退役 |
-| `scripts/generate-logo-pixels.py` | **新增**：PIL 字体栅格化 → 保存 `logo.png` → BOX 降采样到终端格 → 生成 `src/logo-pixels.ts`。字标 `Imind`+`Debugger`（无空格、首字母大写、左蓝右橙双色），终端格 336×32（2026-12-28 从 168×16 提升以解决模糊） |
-| `src/brand.ts` | `BRAND_NAME = "ImindDebugger"` / `BRAND_VERSION = "0.1.0"`；注释注明 fork 来源 |
-| `src/routes/home.tsx` | StartupStatus：环境变量 `T32_TUI_STATUS` → `TUI_STATUS`；默认状态文件 `~/.agent-tui/tui_status.json`；删除 preflight 引用注释；logo 预留块高度 4 → 8（容纳图片 logo 的 8 个单元格行）；logo 宽度 = `Math.floor(promptMaxWidth() * 0.618)`（输入框宽度的 61.8%，黄金比例，2026-12-28）；logo 与输入框间距 = 1 行间隔 box（2026-12-28：fitted-height 修复后加回） |
-| `src/host/presentation.ts` | **新增**：会话续接提示 `sessionEpilogueHost`（品牌逻辑落点，resume hint 指向 `trace32-agent -s <id>`）；`src/util/presentation.ts` 恢复与上游逐字节一致，`src/routes/session/index.tsx` 改 import 此文件 |
-| `test/brand.test.ts`、`test/component/logo.test.tsx` | **新增**：钉住品牌常量、logo 像素数据形状与首页真彩色渲染 |
-| `test/app-lifecycle.test.tsx`、`test/util/presentation.test.ts` | 随上述文案同步 |
+| `packages/tui/src/host/presentation.ts` | 会话续接提示 `sessionEpilogueHost`：品牌行取 `BRAND_NAME`/`BRAND_VERSION`，resume hint 指向 `trace32-agent -s <id>`（父仓 `Cargo.toml` 的真实二进制名——通用的 `agent` 不在 PATH 上，照抄会指向 `command not found`）。fork 品牌逻辑自上游 `src/util/presentation.ts` 搬出，上游文件已恢复逐字节一致（`git diff 593ec8a..HEAD -- packages/tui/src/util/presentation.ts` 为空，`scripts/classify-fork-diff.test.ts` 钉住这一点） |
 
-### packages/opencode（编辑面）
+**不要**以为 host 类文件都住在 `host/` 目录下——见 1b。
 
-| 文件 | 相对上游的改动 |
+#### 1b. fork 自有（非 `host/` 目录但归 `host` 类）
+
+| 文件 | 内容 |
 |---|---|
-| `src/index.ts` | 命令集收敛为 `attach`/`version`/`help`/`completion`；`scriptName` 取自 `cli/script-name.ts`；静态 import 只留 `AttachCommand` |
-| `src/cli/script-name.ts` | **新增**：`SCRIPT_NAME = "agent-tui"` 与 `SCRIPT_NAME_PREFIX` 的唯一事实来源（yargs 装配与 `show()` gate 同源，防双前缀） |
-| `src/cli/cmd/attach.ts` | 删非直连 HTTP/mini/replay 分支与 `ServerAuth` import；直连分支保留原样（动态 import `direct` / `layer` / `config/tui` / `plugin-host`） |
-| `src/cli/tui/validate-session.ts` | **删除**（唯一调用方在已删分支） |
-| `src/cli/tui/direct.ts` | 仅注释与默认日志路径（`.agent-tui`）；spawn 行、帧循环、REST 关联表等逻辑不动 |
-| `src/cli/tui/plugin-host.ts` | **新增**：no-op 插件宿主（替代已删 `@/plugin/tui/runtime` 动态 import），签名不变 |
-| `src/cli/ui.ts` | `BRAND_NAME` / `BRAND_VERSION` 同步 `ImindDebugger` / `0.1.0` |
-| `src/config/plugin.ts` | `@/plugin/shared` import 改本地 `./plugin-spec`（shared 已随裁剪删除） |
+| `packages/tui/src/brand.ts` | 品牌常量 `BRAND_NAME = "ImindDebugger"` / `BRAND_VERSION = "0.1.0"` / `BRAND_LABEL`；TUI 侧品牌唯一来源 |
+| `packages/opencode/src/cli/script-name.ts` | `SCRIPT_NAME = "agent-tui"` + `SCRIPT_NAME_PREFIX`：yargs 装配与 `show()` gate 同源，防 help/logo 双前缀 |
+| `packages/opencode/src/cli/tui/plugin-host.ts` | no-op 插件宿主 `createLegacyTuiPluginHost()`（替代已裁的 `@/plugin/tui/runtime`），签名不变。**必须**保留 `init()` 里的 `input.runtime.setupSlots(api)`——TUI 的 `<pluginRuntime.Slot>` 是信号驱动，不跑 setupSlots 时 Slot 恒返回 null，首页只剩空壳 |
+| `packages/opencode/src/config/plugin-spec.ts` | plugin spec 解析纯函数（`isAbsolutePath` 等三个），自已裁的 `@/plugin/shared` 就地搬入，副本与 v1.19.5 原实现一致 |
+| `scripts/classify-fork-diff.ts`、`scripts/classification-manifest.json`、`scripts/classify-fork-diff.test.ts` | 分类门禁与其清单、测试（Task 1） |
+| `scripts/reachability.ts`、`scripts/reachability.test.ts` | 可达性分析脚本与测试（Task 3）：从可达根（各包 exports + opencode CLI 入口）遍历 import 图找死代码候选。**只出候选、不做门禁**，逐个人工裁决 |
+| `examples/stub-backend.ts` | 直连 NDJSON 线协议测试桩后端（hello / server.connected / rest→rest_reply / 坏帧忽略 / 单帧异常回 500 / quit 优雅退出） |
+| `packages/tui/test/brand.test.ts` | 品牌常量 |
+| `packages/tui/test/component/logo.test.tsx` | logo 渲染（`ImageRenderable` instanceof + ink-fills-its-box） |
+| `packages/tui/test/app-lifecycle.test.tsx` | epilogue resume hint 指向 `trace32-agent` + SIGHUP teardown |
+| `packages/tui/test/util/presentation.test.ts` | resume hint 二进制名断言 |
+| `packages/opencode/src/index.test.ts` | scriptName 同源 + 中性 `--version` |
+| `tests/direct-protocol.test.ts` | 直连 NDJSON 线协议契约 |
+| `README.md` | 本文（直连模式文档、本升级手册、品牌说明） |
 
-### 整目录裁剪（升级时保持删除，若上游重新引入先裁决再收编）
+### 2. 上游接线点（无独立 category：跨类 import 行）
 
-`src/server/`、`src/plugin/`、`src/acp/`、`src/provider/`、`src/account/`、
-`src/agent/`、`src/session/`、`src/config/` 大部（`config.ts` / `v2-compat.ts` 等）、
-`cli/cmd/` 非保留命令（`uninstall` / `upgrade` / `web` 等）、`cli/tui/worker.ts`、
-`cli/effect-cmd.ts`。
+隔离层能成立，靠的是「上游文件的 import 指向 fork 落点」这一小组接线行。
+它们本身不是清单条目，而是**上游文件里的差分位置**——升级时最容易被上游重写
+覆盖掉，逐条核对：
 
-### opentui 0.4.5 → 0.9.19 升级（2026-12-28，随 PNG logo 改造）
+| 接线点 | 类别 | 内容 |
+|---|---|---|
+| `packages/tui/src/routes/session/index.tsx:72` | opentui-adaptation（该文件整体归 0.9.19 适配） | `import { sessionEpilogueHost } from "../../host/presentation"`；基线这里是 `import { sessionEpilogue } from "../../util/presentation"`。**升级后若这行被上游改回 `util/presentation`，品牌/二进制名会静默退回上游值** |
+| `packages/tui/src/component/logo.tsx:4` | fork-held | `import { logoImage } from "../logo-pixels"` |
+| `packages/tui/src/host/presentation.ts:2` | host | `import { BRAND_NAME, BRAND_VERSION } from "../brand"` |
+| `packages/tui/src/util/presentation.ts:1` | upstream-identical | 上游文件，仍 import `../brand`（fork 改的是常量值，不是这个文件的形状） |
+| `packages/opencode/src/index.ts` | prune-trim | import `cli/script-name.ts` 的 `SCRIPT_NAME` |
+| `packages/opencode/src/cli/cmd/attach.ts` | prune-trim | 动态 import `cli/tui/plugin-host.ts` |
+| `packages/opencode/src/config/plugin.ts` | prune-trim | import 本地 `./plugin-spec`（原 `@/plugin/shared` 已裁） |
+
+`packages/tui/src/util/presentation.ts` 的 `sessionEpilogue` 在 fork 里已无
+生产调用方（`scripts/reachability.test.ts` 把它钉成已知不可达候选）——保留是为
+了与上游逐字节一致，升级时无需为它做任何事。
+
+### 3. opentui 升级适配（category `opentui-adaptation`，15 条）
 
 为用官方 `ImageRenderable` 直接显示 PNG logo，`@opentui/{core,keymap,solid}`
-从 0.4.5 升到 0.9.19（两侧 catalog 同步：本仓根 + 消费方主仓根）。升级暴露的
-破坏面及修复（全部 TDD，测试 29 fail → 0）：
+从 0.4.5 升到 0.9.19（两侧 catalog 同步：本仓根 + 消费方主仓根）。
 
-1. **SyntaxStyle 需显式 resource owner**：`SyntaxStyle.fromTheme(rules)` →
-   `fromTheme(rules, owner)`。`generateSyntax`/`generateSubtleSyntax` 加 owner
-   参数，调用方传 `renderer.nativeScene`（`theme/index.ts`、`context/theme.tsx`、
-   `routes/session/index.tsx` ReasoningPart）。
-2. **`setTerminalTitle` 走 native session control**：session 关闭后抛
-   `InvalidPhase (-19)`。`util/renderer.ts` 新增 `safeTerminalTitle`（try-catch
-   吞 InvalidPhase），`destroyRenderer` 与 `app.tsx` 标题 effect/toggle 改用它。
-3. **全局 `requestAnimationFrame` polyfill 移除**：0.4.5 renderer 构造时注入
-   global，0.9.19 只留实例方法。`diff-viewer.tsx` / `dialog-select.tsx` /
-   `diff-viewer-file-tree.tsx` 改用 `renderer.requestAnimationFrame`。
-4. **keymap `useBindings` 注册路径变更**：0.4.5 同步 `registerLayer` → 0.9.19
-   响应式 `layers.replaceLayer` slot，测试 harness 的 registerLayer 拦截失效。
-   `diff-viewer.test.tsx` harness 改合并视图（拦截 Map + `keymap.getCommands()`
-   实时查询）。
-5. **嵌套 box padding 累加**：inline detail 缩进 4 → 7 空格，更新
-   `inline-tool-wrap-snapshot` 快照。
-6. **`FrameBufferRenderable.buffers()` 直访被拒**：logo 改用 `ImageRenderable`
-   （见上表 `src/component/logo.tsx`），半块实现退役。
-7. **退出时组件卸载清理与 epilogue 读取竞态**：`app.tsx` 的 `exitFn` 销毁前置
-   `exiting` 标志，`routes/session/index.tsx` 的 epilogue `onCleanup` 仅
-   `!exiting` 时清空（退出销毁保留 epilogue，导航离开仍清）。
-8. **typecheck 破坏面**（tsgo --noEmit，均非迁移 diff 引入、0.9.19 必暴露）：
-   - `TextareaRenderable.getLayoutNode()` 移除 → `prompt/index.tsx` 删冗余
-     `markDirty()` 调用（0.9.19 `insertText` 内部已 `requestRender`）。
-   - `MarkdownProps.internalBlockMode` 移除 → `routes/session/index.tsx` 删该
-     prop（0.9.19 原生 markdown 引擎默认按顶层块渲染，语义等价）。
-   - `CliRendererConfig.useThread` 移除 → 测试 `createTestRenderer` 删该选项。
-   - plugin `TuiConfigView` 的 `tui` 段是 `Record<string, unknown>`，静态无
-     `scroll_*` 键 → `util/scroll.ts` `getScrollAcceleration` 参数改
-     `ScrollConfig & Record<string, unknown>` 交集，保留字段访问类型。
+**动作**：这 15 个文件**必须留在 fork 版**——每条差分都是 0.9.19 的破坏面修复，
+回退到上游版会当场编译/运行失败。升级上游时把上游改动**重放**到 fork 版上，
+不要整文件覆盖。下表逐点列出破坏面与落点（全部 TDD，测试 29 fail → 0）：
+
+| # | 破坏面 | 落点文件 |
+|---|---|---|
+| 1 | **SyntaxStyle 需显式 resource owner**：`SyntaxStyle.fromTheme(rules)` → `fromTheme(rules, owner)`；`generateSyntax`/`generateSubtleSyntax` 加 owner 参数，调用方传 `renderer.nativeScene` | `packages/tui/src/theme/index.ts`、`packages/tui/src/context/theme.tsx`、`packages/tui/src/routes/session/index.tsx`（ReasoningPart） |
+| 2 | **`setTerminalTitle` 走 native session control**：session 关闭后抛 `InvalidPhase (-19)`。`safeTerminalTitle`（try-catch 吞 InvalidPhase）包住它，`destroyRenderer` 与标题 effect/toggle 改用它 | `packages/tui/src/util/renderer.ts`、`packages/tui/src/app.tsx`；测试 `packages/tui/test/util/renderer.test.ts` |
+| 3 | **全局 `requestAnimationFrame` polyfill 移除**：0.4.5 renderer 构造时注入 global，0.9.19 只留实例方法 → 改用 `renderer.requestAnimationFrame` | `packages/tui/src/feature-plugins/system/diff-viewer.tsx`、`packages/tui/src/feature-plugins/system/diff-viewer-file-tree.tsx`、`packages/tui/src/ui/dialog-select.tsx` |
+| 4 | **keymap `useBindings` 注册路径变更**：0.4.5 同步 `registerLayer` → 0.9.19 响应式 `layers.replaceLayer` slot，测试 harness 的 registerLayer 拦截失效 → harness 改合并视图（拦截 Map + `keymap.getCommands()` 实时查询） | `packages/tui/test/cli/tui/diff-viewer.test.tsx` |
+| 5 | **嵌套 box padding 累加**：inline detail 缩进 4 → 7 空格 → 重生成快照 | `packages/tui/test/cli/tui/__snapshots__/inline-tool-wrap-snapshot.test.tsx.snap` |
+| 6 | **`FrameBufferRenderable.buffers()` 直访被拒**：logo 改用 `ImageRenderable`，半块实现退役 | 见第 4 段（`packages/tui/src/component/logo.tsx`，fork-held） |
+| 7 | **退出时组件卸载清理与 epilogue 读取竞态**：`exitFn` 销毁前置 `exiting` 标志，epilogue `onCleanup` 仅 `!exiting` 时清空（退出销毁保留 epilogue，导航离开仍清） | `packages/tui/src/context/exit.tsx`（`Exit` 类型加 `exiting`）、`packages/tui/src/app.tsx`、`packages/tui/src/routes/session/index.tsx` |
+| 8 | **typecheck 破坏面**（tsgo --noEmit；均非迁移 diff 引入，0.9.19 必暴露）：<br>· `TextareaRenderable.getLayoutNode()` 移除 → 删冗余 `markDirty()`（0.9.19 `insertText` 内部已 `requestRender`）<br>· `MarkdownProps.internalBlockMode` 移除 → 删该 prop（0.9.19 原生 markdown 默认按顶层块渲染，语义等价）<br>· `CliRendererConfig.useThread` 移除 → 测试 `createTestRenderer` 删该选项<br>· plugin `TuiConfigView` 的 `tui` 段是 `Record<string, unknown>`，静态无 `scroll_*` 键 → `getScrollAcceleration` 参数改 `ScrollConfig & Record<string, unknown>` 交集，保留字段访问类型 | `packages/tui/src/component/prompt/index.tsx`、`packages/tui/src/routes/session/index.tsx`、`packages/tui/test/no-model-connect-command.test.tsx`、`packages/tui/src/util/scroll.ts` |
+
+15 条 = 11 个源文件（`packages/tui/src/`）+ 4 个测试/快照
+（`packages/tui/test/`）。表中路径与 `scripts/classification-manifest.json` 的键
+逐字一致，可直接 grep 核对。
 
 **未处理项**：solid-js peer 警告（0.9.19 要求 `^1.9.12`，agent-tui 根
 `patchedDependencies` 钉 `solid-js@1.9.10`）目前仅警告未阻断，暂不处理；若后续
 阻断需评估 patch 拷贝或升 solid-js。
 
-**logo 协议修正（2026-12-28 排查）**：初版 `logo.tsx` 硬编码 `protocol="blocks"`，
-导致即使终端支持 Kitty/Sixel 图形协议也强制走块字符回退——而 blocks 回退对细笔画
-字标（IMINDDEBUGER 笔画宽 1-2 像素）会糊成色块、无法辨认字形（已在源分辨率 168×16
-下验证：decode 真 PNG 渲染同样是糊块，证明是 blocks 协议固有限制而非数据问题）。
-修正为 `protocol="auto"`：支持图形协议的终端显示真 PNG，不支持的回退 blocks。
-数据源（`logo-pixels.ts` ↔ `logo.png`）逐字节一致，无问题。
+### 4. fork 持有（category `fork-held`，6 条）
 
-**logo 文字 / 分辨率 / 间距调整（2026-12-28，用户三点反馈）**：
-1. **模糊**：源图终端格从 168×16 提升到 **336×32**（`generate-logo-pixels.py` 的
-   `COLS`/`HEIGHT`），字母笔画在真图像协议下清晰可辨；blocks 回退仍糊（协议固有限制，
-   与源图分辨率无关）。`logo.png` / `logo-pixels.ts` 已重新生成（43008 字节数据）。
-2. **文字**：字标从 `IMIND`+`DEBUGER`（全大写、中间留 0.35×字号空格）改为
-   **`Imind`+`Debugger`**（首字母大写、`GAP_RATIO=0` 无空格），双色保留（Imind 蓝 /
-   Debugger 橙）。
-3. **间距**：`home.tsx` 移除 logo 与输入框之间的 `height={1}` 间隔 box 及外层
-   `paddingTop={1}`，间距减到 **0**（logo 紧贴输入框；输入框内部文字间距由 Prompt
-   组件自身的 `paddingTop` 保留，不受影响）。
+用户拍板豁免、明确保留 fork 版的文件。**动作**：升级时一律保留 fork 版，
+**不要**用上游文件覆盖；上游若重命名/重构了其中某个文件，先裁决再合并。
 
-**logo 间距根因修正（2026-12-28，用户反馈「依然有很大间距」）**：
-上述 padding 改动未消掉间距，真实根因在 `logo.tsx`：`Logo` 声明盒高按**源图纵横比**
-算（`round(width * srcH / srcW)`），但 `ImageRenderable.getFittedSize` 在
-`cellAspectRatio=2`（无像素分辨率终端的回退值）下把图像 fitted 成更矮的盒，
-`renderSelf` 又将图像**居中**放置 → 盒比图高时墨水下方留空白带（实测 6 行盒 /
-3 行墨水 / 空 3 行）。修正：声明盒高改为与 `getFittedSize` 一致的 fitted 公式
-`round(width / (srcW/srcH * 2))`，盒内无空白带；残留的 1 行是 Prompt 组件自身
-`paddingTop`（输入框内部边距，非 logo 与输入框间隔）。测试
-`test/component/logo.test.tsx` 新增「logo ink fills its box」从渲染树读实际节点
-高度断言 == fitted。
+| 文件 | 内容 |
+|---|---|
+| `packages/tui/src/logo.ts` | 仅保留背景脉冲用的 `go`/`marks`（首页 logo 已迁到 `logo-pixels.ts`） |
+| `packages/tui/src/logo-pixels.ts` | 首页 logo 真彩色像素数据 `logoImage`（RGBA8 字节；生成脚本产物，**勿手改**） |
+| `packages/tui/logo.png` | 首页 logo 的 PNG 源图（像素数据的唯一事实来源） |
+| `packages/tui/scripts/generate-logo-pixels.py` | PIL 字体栅格化 → 保存 `logo.png` → BOX 降采样到终端格 → 生成 `src/logo-pixels.ts`。字标 `Imind`+`Debugger`（无空格、首字母大写、左蓝右橙双色），终端格 336×32 |
+| `packages/tui/src/component/logo.tsx` | `ImageRenderable` 子类（`extend({ logo_image })`）把 `logoImage` 经 `NativeImage.fromRgba` 喂给官方图像渲染，`protocol="auto"`：支持 Kitty/Sixel 的终端显示真 PNG，其余回退 `blocks` 真彩色块字符（U+2580..U+259F）；`Logo({ width? })` 按请求宽度等比缩放 |
+| `packages/tui/src/routes/home.tsx` | StartupStatus 环境变量 `T32_TUI_STATUS` → `TUI_STATUS`（默认 `~/.agent-tui/tui_status.json`）；logo 宽度 = `Math.floor(promptMaxWidth() * 0.618)`（黄金比例）；logo 与输入框之间 1 行间隔 box |
 
-**间距回调（2026-12-28，用户反馈「距离又太近了」）**：fitted-height 修复后间距
-过近，`home.tsx` 在 logo 盒与 prompt 盒之间加回 `<box height={1} flexShrink={0} />`
-间隔（1 行）。测试「home.tsx keeps a one-row spacer」读源码断言该间隔存在。
+logo 相关历史结论（改这块前必读，避免重走弯路）：
+
+- **`protocol` 必须 `auto`，不能硬编码 `blocks`**：blocks 回退对细笔画字标
+  （笔画宽 1-2 像素）会糊成色块、无法辨认字形（已在源分辨率 168×16 下验证：
+  decode 真 PNG 渲染同样是糊块，证明是协议固有限制而非数据问题）。
+- **源分辨率 336×32**（从 168×16 提升）：字母笔画在真图像协议下才清晰可辨。
+  改数据必须重跑生成脚本（`cd packages/tui && python3 scripts/generate-logo-pixels.py`），
+  不手改 `logo-pixels.ts` / `logo.png`。
+- **声明盒高必须用 fitted 公式，且 `cellAspectRatio` 要从 renderable 现取**：
+  `renderSelf` 把 fitted 后的图像**居中**放置，按源图纵横比声明盒高会在墨水下方
+  留空白带（实测 6 行盒 / 3 行墨水 / 空 3 行）。正确写法是
+  `round(width / (srcW/srcH * aspect))`，其中 `aspect` 读
+  `node()?.cellAspectRatio ?? 2` —— **不要硬编码 2**：2 只是无像素分辨率终端的
+  回退值，在 cell 非 2:1 的终端上硬编码会重新引入空白带（`logo.tsx` 的注释与
+  测试「logo box height tracks the renderable cellAspectRatio」都钉住这点）。
+  测试「logo ink fills its box」从渲染树读实际节点高度断言 == fitted。残留的
+  1 行是 Prompt 组件自身 `paddingTop`，非间隔。
+- **logo 与输入框之间保留 1 行间隔**：fitted-height 修复后间距过近，`home.tsx`
+  在两个盒之间加回 `<box height={1} flexShrink={0} />`。测试
+  「home.tsx keeps a one-row spacer」读源码断言该间隔存在。
+
+### 5. 整目录裁剪 + 裁剪连带（category `prune-trim`）
+
+**动作**：**保持删除 / 保持裁剪态**。上游重新引入这些面时先裁决再收编，不要
+默认收编；也不要因为「上游有」就把 fork 删掉的文件补回来。
+
+#### 5a. 有 manifest entry 的裁剪连带（18 条，逐条可查）
+
+| 文件 | 裁剪内容 |
+|---|---|
+| `packages/opencode/src/index.ts` | 命令面缩到 `attach`/`version`/`help`/`completion`；静态 import 只留 `AttachCommand`；`scriptName` 取自 `cli/script-name.ts` |
+| `packages/opencode/src/cli/cmd/attach.ts` | 删非直连 HTTP/mini/replay 分支与 `ServerAuth` import；直连分支保留原样（动态 import `direct` / `layer` / `config/tui` / `plugin-host`） |
+| `packages/opencode/src/cli/tui/direct.ts` | 直连运输层（fork 宿主核心）。相对基线只增不改协议：默认日志路径 `.trace32-agent` → `.agent-tui`、三处 `error` 监听防未捕获异常、`childExited` 标志避免 cleanup 空等 2s、`rest_reply` 的 `id`/`status` 非有限数即丢帧（`NaN` 关联不上且 `new Response(body,{status:NaN})` 抛 RangeError）、导出 `child` 供测试。**spawn 行、帧循环、REST 关联表逻辑不动** |
+| `packages/opencode/src/cli/ui.ts` | `BRAND_NAME` 同步 `ImindDebugger`（与 `src/cli/script-name.ts` 同源约定） |
+| `packages/opencode/src/config/plugin.ts` | `@/plugin/shared` import 改本地 `./plugin-spec` |
+| `packages/plugin/src/index.ts` | v1 服务端插件 API 面移除，只留 TUI 宿主消费的类型 |
+| `packages/core/src/effect/app-node-builder.ts` | location service map 自动装配分支移除 |
+| `packages/core/src/effect/app-node-platform.ts` | `requestExecutor`/`llmClient` 全局节点移除（llm 包已裁） |
+| `packages/core/src/schema.ts` | schema 原语 re-export 移除（schema 包已裁） |
+| `package.json` | workspaces 钉 6 包、catalog opentui 0.9.19、devDeps 裁剪 |
+| `packages/core/package.json` | 依赖面缩到叶子子模块所需 |
+| `packages/opencode/package.json` | 依赖/脚本面缩到直连宿主所需 |
+| `packages/opencode/bunfig.toml` | `[test] preload` 段移除（`test/preload.ts` 已裁） |
+| `packages/opencode/tsconfig.json` | `@test/*` path 映射移除（test 面已裁） |
+| `packages/plugin/package.json` | exports/依赖缩到 TUI 宿主导出面 |
+| `packages/sdk/js/package.json` | exports/依赖缩到 v2 生成码所需 |
+| `packages/ui/package.json` | 构建面缩到音频资源所需 |
+| `bun.lock` | lockfile 随 6 包 workspace + opentui 0.9.19 重生成 |
+
+#### 5b. 结构性删除规则（3417 条，**无** manifest entry）
+
+git 报告为 `D` 的**全部**路径由 `scripts/classify-fork-diff.ts` 的结构性规则
+自动归 `prune-trim`，逐个列举不可维护（这条规则写在脚本头注释里，coordinator
+2026-12-29 拍板）。清单只覆盖「有差异且未删除」（`A`/`M`）的文件。
+
+按包的删除分布：
+
+| 包 | 删除数 | 说明 |
+|---|---|---|
+| `packages/ui` | 1689 | 音频资产 90 个只留 5 个 mp3；components/v2/i18n/theme 等 377 个整段裁 |
+| `packages/opencode` | 805 | `src/server/`、`src/plugin/`、`src/acp/`、`src/agent/`、`src/session/`、`src/tool/`、`src/provider/`、`src/account/` 等；`src/config/` 大部（`config.ts` / `v2-compat.ts`）；`cli/cmd/` 非保留命令（`uninstall` / `upgrade` / `web`）；`cli/tui/worker.ts`、`cli/tui/validate-session.ts`、`cli/effect-cmd.ts`；`test/` 面 |
+| `packages/core` | 464 | `database/`、`plugin/`、`session/`、`github-copilot/`、`tool/`、`config/`、`v1/` 等 |
+| `packages/llm`、`schema`、`protocol`、`server`、`codemode`、`http-recorder`、`effect-drizzle-sqlite`、`effect-sqlite-node`、`script` | 382 | **整包**从 workspaces 移除 |
+| `packages/plugin`、`packages/sdk` | 61 | 只裁到 TUI 宿主 / v2 生成码所需 |
+| `packages/tui` | 1 | `sst-env.d.ts`（TUI 包基本完整保留） |
+| `patches/` | 15 | 上游 19 条 `patchedDependencies` 只留 5 条（`@npmcli/agent`、`@tanstack/virtual-core`、`solid-js@1.9.10`、`pacote`、`effect`），其余 14 个 patch 文件随被裁依赖一并删除 |
+
+**怎么区分「有意裁剪」与「意外丢失」**：
+
+1. 门禁 `bun scripts/classify-fork-diff.ts` 必须 exit 0——它保证**每一个**有差异
+   的文件要么有 manifest entry，要么是被删的路径。它不会漏掉「未分类的修改」。
+2. 意外丢失的信号是 `A`/`M` 状态，不是 `D`：
+   ```bash
+   git diff --name-status 593ec8a..HEAD | awk '$1 !~ /^D/'   # 应恰好等于清单条目（57 条去重后）
+   ```
+   任何出现在这里的**清单外**路径都该被门禁拦下（exit 1）。
+3. 反向自查（怀疑某文件被误删时）：
+   ```bash
+   git diff --name-status 593ec8a..HEAD -- <路径>   # D = 有意裁剪；无输出 = 与上游一致
+   ```
+4. 真删了上游文件想恢复：`git show 593ec8a:<路径> > <路径>`，然后**必须**把它加进
+   manifest（否则门禁立刻 exit 1 提醒你分类）。
 
 ### 升级流程
 
-1. 拉新版本树与本仓库 diff，逐文件对照上表；
-2. 直连层（`direct.ts`、`attach.ts` 直连分支、`plugin-host.ts`）行为保持；
-3. 品牌 / logo / 脚本名按 `brand.ts` / `logo-pixels.ts`（+ `logo.png`）/ `script-name.ts` 当前设定重放；
-4. 回归（见下）全绿 + 残留扫描零非白名单命中，再发新 tag。
+1. 拉新版本树与本仓库 diff；
+2. 把新版本每个差异文件按上面五段归类（拿不准就归 `prune-trim` 之外的类并写清
+   note，让门禁与 review 兜住）；
+3. **隔离层（第 1 段）与 fork 持有（第 4 段）整段保留 fork 版**，上游改动重放到
+   fork 版上，不整文件覆盖；
+4. **opentui 适配（第 3 段）逐点重放**——若新版本换了 opentui 版本，回到本段
+   1..8 重新对表；
+5. **裁剪面（第 5 段）保持删除**，上游重新引入先裁决；
+6. 核对第 2 段的接线点还在（尤其 `routes/session/index.tsx` 的
+   `host/presentation` import）；
+7. 品牌 / logo / 脚本名按 `brand.ts` / `logo-pixels.ts`（+ `logo.png`）/
+   `script-name.ts` 当前设定重放；
+8. 回归全绿 + `bun scripts/classify-fork-diff.ts` exit 0 + 残留扫描零非白名单命中，
+   再发新 tag。
+
+> **已知不一致（升级前须知）**：根 `bunfig.toml` 的 `[test] root` 哨兵会把根目录
+> 的 `bun test` / `bun test scripts/...` 挡掉（报 `Failed to scan non-existent root
+> directory ... do-not-run-tests-from-root`）。门禁自带的 2 个测试文件因此要**从
+> `scripts/` 目录内**跑：`cd scripts && bun test`。
 
 ## 回归
 
