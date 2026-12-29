@@ -16,6 +16,13 @@
 //   fork-held           用户拍板豁免、保留 fork 版的文件
 //   opentui-adaptation  opentui 0.9.19 API 适配，必须留在上游文件内
 //   prune-trim          裁剪连带（删除自动归此类；修改需 manifest entry）
+//
+// 门禁抓两件事（都 exit 1）：
+//   1. uncategorized —— 有差异却没有任何 manifest entry 的文件；
+//   2. inconsistent   —— 有 entry 但声称的 category 与 git 实际 diff 矛盾
+//      （upstream-identical 却有 diff，或其余四类却无 diff）。清单是人工维护的，
+//      只看「有没有 entry」会让一条撒谎的 entry 全程绿灯，而升级手册五段是
+//      从这个字段派生的——撒谎的归类会直接误导下一次升级。
 
 import { readFileSync } from "node:fs"
 import { spawnSync } from "node:child_process"
@@ -91,6 +98,59 @@ function hasDiff(path: string): boolean {
   return result.stdout.trim().length > 0
 }
 
+/**
+ * 类别一致性：manifest 声称的 category 必须与 git 实际 diff 相符。
+ *
+ * 为什么需要它：`scanAll` 的旧逻辑只问「这个路径有 manifest entry 吗」，从不问
+ * 「entry 声称的类别与 diff 一致吗」。清单是**人工维护**的，一条撒谎的 entry
+ * 因此能全程绿灯——把 packages/tui/src/util/renderer.ts（真 0.9.19 适配）改写成
+ * `{"category":"upstream-identical"}` 并提交，门禁一切正常，而升级手册的五段正是
+ * 从这个字段派生的：下一次升级会照着「与上游一致」把它整文件覆盖，safeTerminalTitle
+ * 的 InvalidPhase 修复随之消失，session 每次关闭都抛错。
+ *
+ * 规则双向：
+ *   - upstream-identical            → 该路径必须**无** diff（或根本不在 diff 里）
+ *   - host/fork-held/opentui-adaptation/prune-trim → 该路径必须**有** diff
+ * 违反者与 uncategorized 分开报（`inconsistent`），让撒谎的 entry 自己报名字。
+ */
+export type Inconsistency = { path: string; category: Category; reason: string }
+
+/**
+ * 一致性判定。`inDiff` 由调用方从一次性的 `git diff --name-status` 结果传入，
+ * 避免每个 entry 再 fork 一次 git。
+ *
+ * 返回 null 表示一致；否则返回 { reason }。
+ *
+ * 注意边界：一条 upstream-identical entry 指向一个**完全不在 diff 里**的路径是
+ * 合法的（文件已恢复上游态 / 从未改过），不得报违规。
+ */
+function checkConsistency(
+  path: string,
+  category: Category,
+  inDiff: boolean,
+): { reason: string } | null {
+  if (category === "upstream-identical") {
+    if (inDiff) {
+      return {
+        reason:
+          `manifest claims category "upstream-identical" but the file HAS a diff vs ${BASELINE}. ` +
+          `Either the diff is real (re-file it under its true category) or the file was ` +
+          `supposed to be restored to upstream (restore it).`,
+      }
+    }
+    return null
+  }
+  if (!inDiff) {
+    return {
+      reason:
+        `manifest claims category "${category}" but the file has NO diff vs ${BASELINE}. ` +
+        `A diff-carrying category must describe a real change; re-file it as ` +
+        `"upstream-identical" (and drop the entry) if the fork no longer touches it.`,
+    }
+  }
+  return null
+}
+
 function repoRoot(): string {
   // scripts/ 的上一级即 agent-tui 仓根
   return new URL("..", import.meta.url).pathname
@@ -122,9 +182,12 @@ function changedFiles(): ChangedFile[] {
 export function scanAll(manifest: Manifest = loadManifest()): {
   counts: Record<Category, number>
   uncategorized: string[]
+  inconsistent: Inconsistency[]
   total: number
 } {
   const files = changedFiles()
+  // 一次性取出「有 diff 的非删除路径」集合，供一致性判定复用（不再逐 entry fork git）。
+  const diffedPaths = new Set(files.filter((f) => f.status !== "D").map((f) => f.path))
   const counts: Record<Category, number> = {
     "upstream-identical": 0,
     host: 0,
@@ -133,6 +196,7 @@ export function scanAll(manifest: Manifest = loadManifest()): {
     "prune-trim": 0,
   }
   const uncategorized: string[] = []
+  const inconsistent: Inconsistency[] = []
   for (const { status, path } of files) {
     // 结构性规则：删除自动归 prune-trim，无需 manifest entry。
     if (status === "D") {
@@ -140,7 +204,9 @@ export function scanAll(manifest: Manifest = loadManifest()): {
       continue
     }
     // 非删除文件：manifest 有 entry 即分类；无 entry 即未分类。
-    // （扫描只遍历有差异的文件，故 upstream-identical 在此恒为 0。）
+    // （本循环只遍历有差异的文件，故 counts 里的 upstream-identical 恒为 0——
+    //  无 diff 的文件不进循环。entry 声称 upstream-identical 的情形由下面的
+    //  一致性检查单独覆盖，它要处理「entry 在清单里但路径不在 diff 里」。）
     const entry = manifest[path]
     if (entry) {
       counts[entry.category] += 1
@@ -148,13 +214,19 @@ export function scanAll(manifest: Manifest = loadManifest()): {
       uncategorized.push(path)
     }
   }
-  return { counts, uncategorized, total: files.length }
+  // 一致性检查遍历**整份清单**（不只是 diff 里的路径）：撒谎的 upstream-identical
+  // entry 可能指向一个根本没有 diff 的路径，那种情况只有全量遍历才看得见。
+  for (const [path, entry] of Object.entries(manifest)) {
+    const bad = checkConsistency(path, entry.category, diffedPaths.has(path))
+    if (bad) inconsistent.push({ path, category: entry.category, reason: bad.reason })
+  }
+  return { counts, uncategorized, inconsistent, total: files.length }
 }
 
-/** CLI 入口：全量分类 + 打印统计；任何未分类文件 exit 1。返回 exit code。 */
+/** CLI 入口：全量分类 + 打印统计；任何未分类文件或类别撒谎 exit 1。返回 exit code。 */
 export function runFullScan(): number {
   const manifest = loadManifest()
-  const { counts, uncategorized, total } = scanAll(manifest)
+  const { counts, uncategorized, inconsistent, total } = scanAll(manifest)
   console.log(`fork-vs-upstream classification (baseline ${BASELINE}):`)
   for (const [category, count] of Object.entries(counts)) {
     console.log(`  ${category}: ${count}`)
@@ -166,8 +238,19 @@ export function runFullScan(): number {
       console.error(`  ${file}`)
     }
     console.error("\nAdd each file to scripts/classification-manifest.json with a category + note.")
-    return 1
   }
+  if (inconsistent.length > 0) {
+    console.error(`\nMANIFEST ENTRY INCONSISTENT WITH THE DIFF (${inconsistent.length}):`)
+    for (const { path, reason } of inconsistent) {
+      console.error(`  ${path}`)
+      console.error(`    ${reason}`)
+    }
+    console.error(
+      "\nEach manifest category must match the actual diff: \"upstream-identical\" means " +
+        "no diff; every other category means a real one.",
+    )
+  }
+  if (uncategorized.length > 0 || inconsistent.length > 0) return 1
   console.log("\nall changed files categorized ✓")
   return 0
 }

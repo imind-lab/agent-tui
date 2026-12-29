@@ -6,13 +6,22 @@
 //   - CLI 模式对 `git diff --name-only 593ec8a..HEAD` 的每个文件分类，
 //     任何「有 diff 无 entry」exit 1（runFullScan 返回 0 表示全部已分类）。
 //   - 导出面回归保护：基线 packages/tui/package.json 的全部 exports 键必须仍在。
+//   - 类别一致性（consistency）：manifest 声称的 category 必须与 git 实际 diff
+//     一致——upstream-identical 必须真的无 diff，其余四类必须真的有 diff。
+//     清单是人工维护的，「有 entry 就过」会让一条撒谎的 entry 全程绿灯。
 //
 // 运行（agent-tui 根目录；根 bunfig 的 [test] root 守卫要求 ./ 前缀）：
 //   bun test ./scripts/classify-fork-diff.test.ts
 
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
-import { classify, loadManifest, runFullScan, tuiExportsRegression } from "./classify-fork-diff"
+import {
+  classify,
+  loadManifest,
+  runFullScan,
+  scanAll,
+  tuiExportsRegression,
+} from "./classify-fork-diff"
 
 const manifest = loadManifest()
 
@@ -83,6 +92,64 @@ test("classify throws for a changed file missing from the manifest", () => {
 test("every file with a diff is categorized (no unclassified)", () => {
   // runs the full scan; fails if any changed file lacks a manifest entry
   expect(runFullScan()).toBe(0)
+})
+
+test("a changed file removed from the manifest is reported uncategorized", () => {
+  // runFullScan() 的 exit 0 只是「没有未分类」的正向快照：scanAll 被重构成
+  // 恒返回空 uncategorized 时它照样绿。这里反向钉住负向能力——从清单里抽掉
+  // 一条**确有 diff**的 entry，该路径必须出现在 uncategorized 里。
+  // packages/tui/src/util/renderer.ts 归 opentui-adaptation（0.9.19 真差分）。
+  const path = "packages/tui/src/util/renderer.ts"
+  expect(path in manifest).toBe(true)
+  const stripped: typeof manifest = { ...manifest }
+  delete stripped[path]
+  const result = scanAll(stripped)
+  expect(result.uncategorized).toContain(path)
+})
+
+test("every manifest entry's category agrees with the actual diff", () => {
+  // 清单撒谎的门禁：scanAll 只看「有没有 entry」，从不问「声称的类别与 diff 是否
+  // 相符」。把 packages/tui/src/util/renderer.ts（真 0.9.19 适配）改写成
+  // {"category":"upstream-identical"} 并提交，旧门禁**全绿**——而升级手册的五段
+  // 正是从这个字段派生的，于是一次「重新归档」就能让下一个升级覆盖掉 0.9.19
+  // 的 safeTerminalTitle 修复，session 关闭时 setTerminalTitle 每次抛 InvalidPhase。
+  //
+  // 规则双向：upstream-identical 必须真的无 diff；host/fork-held/
+  // opentui-adaptation/prune-trim 必须真的有 diff。
+  const result = scanAll(manifest)
+  expect(result.inconsistent).toEqual([])
+})
+
+test("an entry claiming upstream-identical for a file that HAS a diff is flagged", () => {
+  // 上一条的负向能力证明：真的把一条 entry 撒谎成 upstream-identical，
+  // scanAll 必须把它点名报出来（而不是折进 uncategorized 或默默放过）。
+  const path = "packages/tui/src/util/renderer.ts"
+  const lying = { ...manifest, [path]: { category: "upstream-identical" as const, note: "LIED" } }
+  const result = scanAll(lying)
+  expect(result.inconsistent.map((v) => v.path)).toContain(path)
+  const hit = result.inconsistent.find((v) => v.path === path)!
+  expect(hit.reason).toContain("upstream-identical")
+})
+
+test("an entry claiming a diff-carrying category for a file with NO diff is flagged", () => {
+  // 镜像方向：packages/tui/src/util/error.ts 与基线逐字节一致且无 entry
+  // （scanAll 里它是合法的 upstream-identical）；给它挂一条 host entry 就是撒谎。
+  const path = "packages/tui/src/util/error.ts"
+  expect(path in manifest).toBe(false)
+  const lying = { ...manifest, [path]: { category: "host" as const, note: "LIED" } }
+  const result = scanAll(lying)
+  expect(result.inconsistent.map((v) => v.path)).toContain(path)
+})
+
+test("an upstream-identical entry for a path with no diff at all is legitimate", () => {
+  // 边界：manifest 里可以有一条 upstream-identical entry 指向一个**根本不在
+  // diff 里**的路径（例如已被删回上游态的文件）。这不是撒谎，不得报违规，
+  // 也不得破坏 58/58 的对账。
+  const path = "packages/tui/src/util/error.ts"
+  const honest = { ...manifest, [path]: { category: "upstream-identical" as const, note: "已恢复上游态" } }
+  const result = scanAll(honest)
+  expect(result.inconsistent).toEqual([])
+  expect(result.uncategorized).toEqual([])
 })
 
 test("baseline tui package.json exports are all still exported", () => {
