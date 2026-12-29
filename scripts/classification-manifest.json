@@ -11,9 +11,9 @@
     "category": "host",
     "note": "fork 自有：分类门禁测试（Task 1 产物）"
   },
-  "packages/tui/src/util/presentation.ts": {
+  "packages/tui/src/host/presentation.ts": {
     "category": "host",
-    "note": "唯一嵌在上游文件里的品牌逻辑：resume hint 指向 trace32-agent（父仓 Cargo.toml 真实二进制名）"
+    "note": "隔离层落点：fork 品牌逻辑自上游 util/presentation.ts 搬出（上游文件恢复逐字节一致），resume hint 指向 trace32-agent（父仓 Cargo.toml 真实二进制名）"
   },
   "packages/tui/src/brand.ts": {
     "category": "host",
