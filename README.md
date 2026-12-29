@@ -77,7 +77,7 @@ stdout 只写协议帧等硬性约束）以消费方主仓
 | `scripts/generate-logo-pixels.py` | **新增**：PIL 字体栅格化 → 保存 `logo.png` → BOX 降采样到终端格 → 生成 `src/logo-pixels.ts`。字标 `Imind`+`Debugger`（无空格、首字母大写、左蓝右橙双色），终端格 336×32（2026-12-28 从 168×16 提升以解决模糊） |
 | `src/brand.ts` | `BRAND_NAME = "ImindDebugger"` / `BRAND_VERSION = "0.1.0"`；注释注明 fork 来源 |
 | `src/routes/home.tsx` | StartupStatus：环境变量 `T32_TUI_STATUS` → `TUI_STATUS`；默认状态文件 `~/.agent-tui/tui_status.json`；删除 preflight 引用注释；logo 预留块高度 4 → 8（容纳图片 logo 的 8 个单元格行）；logo 宽度 = `Math.floor(promptMaxWidth() * 0.618)`（输入框宽度的 61.8%，黄金比例，2026-12-28）；logo 与输入框间距 = 1 行间隔 box（2026-12-28：fitted-height 修复后加回） |
-| `src/util/presentation.ts` | 会话续接提示中性化（`agent -s <id>`，不再引产品名） |
+| `src/host/presentation.ts` | **新增**：会话续接提示 `sessionEpilogueHost`（品牌逻辑落点，resume hint 指向 `trace32-agent -s <id>`）；`src/util/presentation.ts` 恢复与上游逐字节一致，`src/routes/session/index.tsx` 改 import 此文件 |
 | `test/brand.test.ts`、`test/component/logo.test.tsx` | **新增**：钉住品牌常量、logo 像素数据形状与首页真彩色渲染 |
 | `test/app-lifecycle.test.tsx`、`test/util/presentation.test.ts` | 随上述文案同步 |
 
