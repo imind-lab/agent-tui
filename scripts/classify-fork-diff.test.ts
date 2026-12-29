@@ -41,8 +41,11 @@ test("host/presentation.ts classifies as host", () => {
 })
 
 test("util/presentation.ts is upstream-identical", () => {
-  // 回归保护：上游 presentation.ts 必须逐字节与基线一致——任何 fork 逻辑
+  // 回归保护：这个上游文件必须逐字节与**基线骨架**一致——任何 fork 逻辑
   // 再被塞回这个上游文件，此断言即红（隔离重构的核心承诺）。
+  // 注意措辞边界：基线 593ec8a 自带 fork 残留（该文件第 13 行从基线起就写着
+  // `trace32-agent -s`），所以「upstream-identical」= 与骨架零 diff，
+  // **不是**与真正的 opencode v1.19.5 逐字节相同。
   expect(classify("packages/tui/src/util/presentation.ts", manifest)).toBe("upstream-identical")
 })
 

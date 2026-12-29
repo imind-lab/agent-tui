@@ -11,11 +11,18 @@
 // 不可维护。manifest 只覆盖「有差异且未删除」（A/M）的文件。
 //
 // 分类语义：
-//   upstream-identical  相对基线无差异
+//   upstream-identical  相对**基线**无差异
 //   host                fork 品牌/宿主代码（含 fork 自有测试）
 //   fork-held           用户拍板豁免、保留 fork 版的文件
 //   opentui-adaptation  opentui 0.9.19 API 适配，必须留在上游文件内
 //   prune-trim          裁剪连带（删除自动归此类；修改需 manifest entry）
+//
+// **「基线」不等于「上游」**：比较基准是骨架 commit 593ec8a，而它是**带着 fork
+// 残留** vendored 进来的（例：packages/tui/src/util/presentation.ts 从基线起就
+// 写着 `trace32-agent -s`，真正的 opencode v1.19.5 不会有这一行）。所以
+// upstream-identical 的准确含义是「与 fork 骨架零 diff」，**不是**「与 opencode
+// 上游逐字节相同」。这仍是有用的不变量（升级时这些文件不会被触碰），但读成后者
+// 会在升级时得出错误结论。README 升级手册第 1a 段有同一处措辞收紧。
 //
 // 门禁抓两件事（都 exit 1）：
 //   1. uncategorized —— 有差异却没有任何 manifest entry 的文件；
@@ -135,7 +142,7 @@ export type Inconsistency = { path: string; category: Category; reason: string }
  * 返回 null 表示一致；否则返回 { reason }。
  *
  * 注意边界：一条 upstream-identical entry 指向一个**完全不在 diff 里**的路径是
- * 合法的（文件已恢复上游态 / 从未改过），不得报违规。
+ * 合法的（文件已恢复基线态 / 从未改过），不得报违规。
  */
 function checkConsistency(
   path: string,

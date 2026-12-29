@@ -70,7 +70,9 @@ stdout 只写协议帧等硬性约束）以消费方主仓
 相对上游的改动面按五个语义类别归档，**唯一事实来源是
 `scripts/classification-manifest.json`**（人工维护的分类表）+ 它的门禁
 `scripts/classify-fork-diff.ts`。本节五段是从清单**派生**的导读：每段列出的
-路径都能在清单里按类别查到；段外的路径保持与上游逐字节一致。
+路径都能在清单里按类别查到；段外的路径保持与**基线 `593ec8a`** 逐字节一致
+（注意基线是带 fork 残留的 vendored 骨架，不等于真正的 opencode v1.19.5——
+详见第 1a 段的措辞说明）。
 
 ```bash
 bun scripts/classify-fork-diff.ts    # 门禁：任何「有差异却未分类」的文件 → exit 1
@@ -101,14 +103,16 @@ fork 自有代码：品牌、宿主接线、fork 自有测试与工具。
 
 | 文件 | 内容 |
 |---|---|
-| `packages/tui/src/host/presentation.ts` | 会话续接提示 `sessionEpilogueHost`：品牌行取 `BRAND_NAME`/`BRAND_VERSION`，resume hint 指向 `trace32-agent -s <id>`（父仓 `Cargo.toml` 的真实二进制名——通用的 `agent` 不在 PATH 上，照抄会指向 `command not found`）。fork 品牌逻辑自上游 `src/util/presentation.ts` 搬出，上游文件已恢复逐字节一致（`git diff 593ec8a..HEAD -- packages/tui/src/util/presentation.ts` 为空，`scripts/classify-fork-diff.test.ts` 钉住这一点） |
+| `packages/tui/src/host/presentation.ts` | 会话续接提示 `sessionEpilogueHost`：品牌行取 `BRAND_NAME`/`BRAND_VERSION`，resume hint 指向 `trace32-agent -s <id>`（父仓 `Cargo.toml` 的真实二进制名——通用的 `agent` 不在 PATH 上，照抄会指向 `command not found`）。fork 品牌逻辑自上游 `src/util/presentation.ts` 搬出，该上游文件已恢复与**基线**逐字节一致（`git diff 593ec8a..HEAD -- packages/tui/src/util/presentation.ts` 为空，`scripts/classify-fork-diff.test.ts` 钉住这一点；基线含 fork 残留，措辞边界见下方说明） |
 | `packages/opencode/src/cli/host/brand.ts` | opencode CLI 侧品牌常量 `BRAND_NAME` / `BRAND_VERSION`，与 `packages/tui/src/brand.ts` 同源约定（`packages/opencode/src/index.test.ts` 钉住二者一致）。自上游 `src/cli/ui.ts` 搬出——那个文件里原本就地写着 `BRAND_NAME`（当时是 fork 品牌逻辑渗进上游文件内部的两处之一，另一处是 `tui/src/util/presentation.ts`，见下方不变量说明）；现在上游文件只剩两行接线（import + re-export，见第 2 段），`scripts/classify-fork-diff.test.ts` 钉住它不再含任何品牌字面值 |
 
 **不要**以为 host 类文件都住在 `host/` 目录下——见 1b。
 
 **本重构保证的不变量（措辞经过一次修正，别读成更强的版本）**：上游文件里**不出现 fork 品牌「字面值」**（`SudoDebugger` / `ImindDebugger` 皆不可有），只允许指向 `host/` 的 import/re-export **接线行**。品牌常量与宿主逻辑本体全部住在 `host/` 自有文件内。
 
-原设计文档写的是更强的「上游文件恢复逐字节上游态」，那个说法**对活常量是假的**：`util/presentation.ts` 的 `sessionEpilogue` 在调用方改指 host 版后成了**零引用死副本**，所以它能真正逐字节一致（已验 SHA256 与基线相同）；而 `cli/ui.ts` 的 `BRAND_NAME` 被同文件的 `logo()` 读取，`logo()` 又在生产路径上（`packages/opencode/src/index.ts:17` → `UI.logo()` → stderr），恢复逐字节就等于让 CLI 重新打印 `SudoDebugger`。**死副本可零 diff，活常量不能。** 两个上游文件的现状因此不同：`packages/tui/src/util/presentation.ts` 逐字节一致；`packages/opencode/src/cli/ui.ts` 带两行接线。
+原设计文档写的是更强的「上游文件恢复逐字节上游态」，那个说法有**两处**需要收紧。其一，它对活常量是假的：`util/presentation.ts` 的 `sessionEpilogue` 在调用方改指 host 版后成了**零引用死副本**，所以它能真正逐字节一致（已验 SHA256 与基线相同）；而 `cli/ui.ts` 的 `BRAND_NAME` 被同文件的 `logo()` 读取，`logo()` 又在生产路径上（`packages/opencode/src/index.ts:17` → `UI.logo()` → stderr），恢复逐字节就等于让 CLI 重新打印 `SudoDebugger`。**死副本可零 diff，活常量不能。** 两个上游文件的现状因此不同：`packages/tui/src/util/presentation.ts` 与基线逐字节一致；`packages/opencode/src/cli/ui.ts` 带两行接线。
+
+其二，「逐字节上游态」里的**「上游」**本身也说过头了：比较基准是骨架 commit `593ec8a`，而那个骨架是**带着 fork 残留**vendored 进来的。最直接的证据是 `util/presentation.ts:13` 从基线起就写着 `trace32-agent -s`（父仓 Cargo.toml 的真实二进制名），真正的 opencode v1.19.5 不可能有这一行。所以 `upstream-identical` 的准确含义是**「与 fork 骨架零 diff」**，不是「与 opencode 上游逐字节相同」——门禁、`classify()` 和相关测试钉住的都是前者。这仍然是有用的不变量（升级时这些文件不会被触碰），但把它读成后者会在升级时得出错误结论。
 
 #### 1b. fork 自有（非 `host/` 目录但归 `host` 类）
 
@@ -144,7 +148,7 @@ fork 自有代码：品牌、宿主接线、fork 自有测试与工具。
 | `packages/tui/src/routes/session/index.tsx:72` | opentui-adaptation（该文件整体归 0.9.19 适配） | `import { sessionEpilogueHost } from "../../host/presentation"`；基线这里是 `import { sessionEpilogue } from "../../util/presentation"`。**升级后若这行被上游改回 `util/presentation`，隔离就静默失效**——注意这**今天还看不出行为差别**：两个函数当前产出逐字节相同（基线 `593ec8a` 的 `util/presentation.ts:13` 本来就写着 `trace32-agent -s`，本次提取真正搬动的只有 3 行注释），所以回退不会让品牌或二进制名当场出错。隔离的价值是**结构性的**：`host/` 版是 fork 将来改文案（品牌行、resume hint 措辞）的落点，上游文件必须保持逐字节一致；接线一旦回退，后续任何品牌改动都会落在会被升级覆盖的上游文件里。`packages/tui/test/util/presentation.test.ts` 用源码级断言钉住这行 import（纯行为测试看不见它——那 217 个测试对这行回退全绿） |
 | `packages/tui/src/component/logo.tsx:4` | fork-held | `import { logoImage } from "../logo-pixels"` |
 | `packages/tui/src/host/presentation.ts:2` | host | `import { BRAND_NAME, BRAND_VERSION } from "../brand"` |
-| `packages/tui/src/util/presentation.ts:1` | upstream-identical | 上游文件，仍 import `../brand`（fork 改的是常量值，不是这个文件的形状） |
+| `packages/tui/src/util/presentation.ts:1` | upstream-identical | 上游文件，仍 import `../brand`（fork 改的是常量值，不是这个文件的形状）。注意 `upstream-identical` = 与**基线骨架**零 diff，该基线自带 fork 残留（`trace32-agent -s`），不代表与 opencode v1.19.5 逐字节相同——见第 1a 段 |
 | `packages/opencode/src/cli/ui.ts:3-5` | opentui-adaptation（该文件相对基线的**唯一**差分） | `import { BRAND_NAME, BRAND_VERSION } from "./host/brand"` + 紧随的 `export { BRAND_NAME, BRAND_VERSION }`。基线这里就地写着 `export const BRAND_NAME = "SudoDebugger"` / `BRAND_VERSION = "0.1.0"`，fork 曾把值改成 `ImindDebugger`——现在字面值全部搬进 `cli/host/brand.ts`，上游文件只留接线行。**升级后若这两行被上游改回就地声明，品牌会静默退回 `SudoDebugger`**；`scripts/classify-fork-diff.test.ts` 钉住该文件不含任何品牌字面值且接线行在位 |
 | `packages/opencode/src/index.ts` | prune-trim | import `cli/script-name.ts` 的 `SCRIPT_NAME` |
 | `packages/opencode/src/cli/cmd/attach.ts` | prune-trim | 动态 import `cli/tui/plugin-host.ts` |
@@ -152,9 +156,18 @@ fork 自有代码：品牌、宿主接线、fork 自有测试与工具。
 
 `packages/tui/src/util/presentation.ts` 的 `sessionEpilogue` 在 fork 里已无
 生产调用方（`scripts/reachability.test.ts` 把它钉成已知不可达候选）——保留是为
-了与上游逐字节一致，升级时无需为它做任何事。
+了与基线逐字节一致，升级时无需为它做任何事。
 
-> **勿删：测试钉住它逐字节等于上游。** 这个文件是零引用死副本，
+> **「逐字节一致」的基准是 fork 骨架，不是真正的 opencode v1.19.5。**
+> `upstream-identical` 在本仓的含义是「与基线 `593ec8a` 无 diff」，而那个基线
+> 本身是**带着 fork 残留**vendored 进来的骨架：`util/presentation.ts:13` 从基线
+> 起就写着 `trace32-agent -s`（父仓的真实二进制名，不是上游的 `agent`）。所以
+> 这个文件「与上游逐字节一致」严格说是**假的**——它与上游 v1.19.5 必然有差分，
+> 只是那些差分在骨架入库前就已经存在、且早已被 fork 接受。门禁与测试钉住的是
+> 「与骨架零 diff」，这仍然是有价值的不变量（升级时该文件不会被触碰），但别
+> 把它读成「此文件与 opencode 上游逐字节相同」。
+>
+> **勿删：测试钉住它逐字节等于基线。** 这个文件是零引用死副本，
 > `scripts/reachability.ts` 每次都把它列为不可达候选，但**不要**据此删它：
 > `scripts/reachability.test.ts` 的「the reachability result on this repo is
 > pinned」正向断言它必须出现在不可达候选里，删了文件该断言即红（已实测）。
@@ -162,7 +175,7 @@ fork 自有代码：品牌、宿主接线、fork 自有测试与工具。
 > 它没有 manifest entry，删掉后只是从 diff 里消失，门禁照常 exit 0；
 > `classify()` 会把它判成 `upstream-identical`，所以那条
 > 「util/presentation.ts is upstream-identical」测试也依然通过。
-> 真正拦下删除的是上面那个可达性断言。它是「上游文件已恢复上游态」这一
+> 真正拦下删除的是上面那个可达性断言。它是「上游文件已恢复**基线**态」这一
 > 不变量的活体证据，不是遗漏。
 
 ### 3. opentui 升级适配（category `opentui-adaptation`，16 条）
@@ -288,7 +301,7 @@ git 报告为 `D` 的**全部**路径由 `scripts/classify-fork-diff.ts` 的结�
    任何出现在这里的**清单外**路径都该被门禁拦下（exit 1）。
 3. 反向自查（怀疑某文件被误删时）：
    ```bash
-   git diff --name-status 593ec8a..HEAD -- <路径>   # D = 有意裁剪；无输出 = 与上游一致
+   git diff --name-status 593ec8a..HEAD -- <路径>   # D = 有意裁剪；无输出 = 与基线骨架一致
    ```
 4. 真删了上游文件想恢复：`git show 593ec8a:<路径> > <路径>`，然后**必须**把它加进
    manifest（否则门禁立刻 exit 1 提醒你分类）。
