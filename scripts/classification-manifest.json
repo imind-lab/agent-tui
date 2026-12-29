@@ -11,6 +11,14 @@
     "category": "host",
     "note": "fork 自有：分类门禁测试（Task 1 产物）"
   },
+  "scripts/reachability.ts": {
+    "category": "host",
+    "note": "fork 自有：可达性分析脚本（Task 3 产物）——从可达根遍历 import 图找死代码候选"
+  },
+  "scripts/reachability.test.ts": {
+    "category": "host",
+    "note": "fork 自有：可达性分析测试（Task 3 产物）"
+  },
   "packages/tui/src/host/presentation.ts": {
     "category": "host",
     "note": "隔离层落点：fork 品牌逻辑自上游 util/presentation.ts 搬出（上游文件恢复逐字节一致），resume hint 指向 trace32-agent（父仓 Cargo.toml 真实二进制名）"
