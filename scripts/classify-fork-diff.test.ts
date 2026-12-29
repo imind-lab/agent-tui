@@ -15,8 +15,15 @@ import { classify, loadManifest, runFullScan, tuiExportsRegression } from "./cla
 
 const manifest = loadManifest()
 
-test("presentation.ts classifies as host", () => {
-  expect(classify("packages/tui/src/util/presentation.ts", manifest)).toBe("host")
+test("host/presentation.ts classifies as host", () => {
+  // Task 2 起 fork 品牌逻辑的落点：host/presentation.ts（自上游 util/presentation.ts 搬出）。
+  expect(classify("packages/tui/src/host/presentation.ts", manifest)).toBe("host")
+})
+
+test("util/presentation.ts is upstream-identical", () => {
+  // 回归保护：上游 presentation.ts 必须逐字节与基线一致——任何 fork 逻辑
+  // 再被塞回这个上游文件，此断言即红（隔离重构的核心承诺）。
+  expect(classify("packages/tui/src/util/presentation.ts", manifest)).toBe("upstream-identical")
 })
 
 test("home.tsx is fork-held", () => {
