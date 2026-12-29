@@ -69,7 +69,7 @@ import { QuestionPrompt } from "./question"
 import { DialogExportOptions } from "../../ui/dialog-export-options"
 import * as Model from "../../util/model"
 import { formatTranscript } from "../../util/transcript"
-import { sessionEpilogue } from "../../util/presentation"
+import { sessionEpilogueHost } from "../../host/presentation"
 import { setPreLayoutSiblingMargin } from "../../util/layout"
 import { useTuiConfig } from "../../config"
 import { useClipboard } from "../../context/clipboard"
@@ -199,7 +199,7 @@ export function Session() {
 
   createEffect(() => {
     const title = Locale.truncate(session()?.title ?? "", 50)
-    setEpilogue(sessionEpilogue({ title, sessionID: session()?.id }))
+    setEpilogue(sessionEpilogueHost({ title, sessionID: session()?.id }))
   })
   // Clear the epilogue when navigating away, but keep it during shutdown: 0.9.19
   // tears the tree down synchronously on exit, and clearing here would erase the

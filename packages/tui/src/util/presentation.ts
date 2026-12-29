@@ -10,9 +10,6 @@ export function sessionEpilogue(input: { title: string; sessionID?: string }) {
     `  ${bold}${BRAND_NAME} ${dim}v${BRAND_VERSION}${reset}`,
     "",
     `  ${weak("Session")}${bold}${input.title}${reset}`,
-    // The binary name must match the parent repo's Cargo.toml, which defines
-    // only `trace32-agent` and `trace32-cli` — a generic `agent` is not on
-    // PATH, so the hint would send every user to `command not found`.
     `  ${weak("Continue")}${bold}trace32-agent -s ${input.sessionID}${reset}`,
     "",
   ].join("\n")
