@@ -211,6 +211,10 @@
     "category": "prune-trim",
     "note": "裁剪：@test/* path 映射移除（test 面已裁）"
   },
+  "packages/tui/package.json": {
+    "category": "host",
+    "note": "fork 自有：test 脚本去掉 --only-failures（committed 脚本不得悄悄筛选用例），重试另立 test:retry"
+  },
   "packages/plugin/package.json": {
     "category": "prune-trim",
     "note": "裁剪：exports/依赖缩到 TUI 宿主导出面"
