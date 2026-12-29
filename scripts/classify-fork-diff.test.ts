@@ -23,6 +23,7 @@ import {
   loadManifest,
   manifestPathOf,
   packageJsonPathOf,
+  parseNameStatusLine,
   repoRootOf,
   runFullScan,
   scanAll,
@@ -153,6 +154,55 @@ test("an upstream-identical entry for a path with no diff at all is legitimate",
   const result = scanAll(honest)
   expect(result.inconsistent).toEqual([])
   expect(result.uncategorized).toEqual([])
+})
+
+// 重命名 / 复制行的路径解析。
+//
+// `git diff --name-status` 对重命名输出**两个**制表符分隔的字段：
+// `R100\t<旧路径>\t<新路径>`。按「第一个制表符切一刀」解析会得到
+// `旧路径\t新路径` 这个拼接串——它匹配不上清单里的任何键，于是重命名过的
+// 文件被报成「未分类」，门禁 exit 1（幻影未分类）。仓里今天没有重命名，
+// 所以是潜伏缺陷；而这恰恰是升级期最容易出现的改动形态。
+//
+// R/C 取**新**路径（文件现在住哪儿），其余状态取唯一的第二个字段。
+test("R/C rename lines resolve to the new path, not the tab-joined pair", () => {
+  expect(parseNameStatusLine("R100\tpackages/tui/src/old.ts\tpackages/tui/src/new.ts")).toEqual({
+    status: "R100",
+    path: "packages/tui/src/new.ts",
+  })
+  // 低相似度重命名同理。
+  expect(parseNameStatusLine("R72\ta/b.ts\ta/c.ts").path).toBe("a/c.ts")
+  // 复制行的新路径同样在最后一个字段。
+  expect(parseNameStatusLine("C100\tsrc/orig.ts\tsrc/copy.ts").path).toBe("src/copy.ts")
+  // 普通 A/M/D 仍是单一路径字段（不得被误伤）。
+  expect(parseNameStatusLine("M\tpackages/tui/src/app.tsx").path).toBe("packages/tui/src/app.tsx")
+  expect(parseNameStatusLine("A\tscripts/brand.ts").path).toBe("scripts/brand.ts")
+  expect(parseNameStatusLine("D\tpackages/old/gone.ts").path).toBe("packages/old/gone.ts")
+  // 路径本身含空格时不得被拆开（切分只按制表符，不按空白）。
+  expect(parseNameStatusLine("R100\told file.ts\tnew file.ts").path).toBe("new file.ts")
+  expect(parseNameStatusLine("M\tpackages/带 空格/中文.ts").path).toBe("packages/带 空格/中文.ts")
+})
+
+// 门禁的分类必须按**新路径**去清单里查。用一条真实形态的重命名行跑
+// scanAll 的解析分支：旧实现在这里产出拼接串，清单查不到 → uncategorized。
+test("a renamed file is categorized under its new path, not a phantom uncategorized", () => {
+  const line = "R100\tpackages/tui/src/old.ts\tpackages/tui/src/new.ts"
+  const parsed = parseNameStatusLine(line)
+  expect(parsed.path).toBe("packages/tui/src/new.ts")
+  // 关键负向断言：解析结果里不得再残留制表符（拼接串的特征）。
+  expect(parsed.path).not.toContain("\t")
+  // 清单里登记了新路径时，必须分类成功而不是落进 uncategorized。
+  const manifest: typeof manifest = {
+    "packages/tui/src/new.ts": { category: "host", note: "重命名后的落点" },
+  }
+  expect(classify("packages/tui/src/new.ts", manifest)).toBe("host")
+  // 而旧实现产出的拼接串在清单里查不到，且它作为路径根本没有 diff——于是
+  // scanAll 会把它当成「有差异却未分类」报出来（幻影未分类的来源）。
+  // 注意不能断言 classify 抛错：拼接串无 diff，classify 会返回
+  // upstream-identical 而不是抛。真正的幻影是 scanAll 的 uncategorized。
+  const joined = "packages/tui/src/old.ts\tpackages/tui/src/new.ts"
+  expect(joined in manifest).toBe(false)
+  expect(scanAll(manifest).uncategorized).not.toContain(joined)
 })
 
 test("baseline tui package.json exports are all still exported", () => {

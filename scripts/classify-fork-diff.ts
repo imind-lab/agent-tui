@@ -190,6 +190,28 @@ export function packageJsonPathOf(metaUrl: string | URL): string {
 /** `git diff --name-status BASELINE..HEAD` 的每行：{ status, path }。 */
 type ChangedFile = { status: string; path: string }
 
+/**
+ * 解析 `git diff --name-status` 的一行。
+ *
+ * 状态与路径以制表符分隔，但**字段数随状态而变**：
+ *   `M\tpath`            → 一个路径
+ *   `R100\told\tnew`     → 重命名，两个路径
+ *   `C100\tsrc\tcopy`    → 复制，两个路径
+ *
+ * R/C 取**新**路径（文件现在住在哪儿，也是清单该登记的键）；按第一个制表符
+ * 一刀切会得到 `old\tnew` 这个拼接串，匹配不上任何清单条目，于是被报成幻影
+ * 未分类。只按制表符切分，不按空白——路径本身可以含空格。
+ */
+export function parseNameStatusLine(line: string): { status: string; path: string } {
+  const fields = line.split("\t")
+  const status = fields[0] ?? ""
+  // R/C 有两条路径，取最后一条（新路径）；其余取第二条。
+  const path = status.startsWith("R") || status.startsWith("C")
+    ? (fields[fields.length - 1] ?? "")
+    : (fields[1] ?? "")
+  return { status, path }
+}
+
 /** 一次性取出全部变更文件及其状态（A/M/D/R...）。 */
 function changedFiles(): ChangedFile[] {
   const result = spawnSync("git", ["diff", "--name-status", `${BASELINE}..HEAD`], {
@@ -203,10 +225,7 @@ function changedFiles(): ChangedFile[] {
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean)
-    .map((line) => {
-      const tab = line.indexOf("\t")
-      return { status: line.slice(0, tab), path: line.slice(tab + 1) }
-    })
+    .map(parseNameStatusLine)
 }
 
 /** 全量扫描：对 `git diff --name-status BASELINE..HEAD` 的每个文件分类。 */
