@@ -81,7 +81,7 @@ bun scripts/classify-fork-diff.ts    # 门禁：任何「有差异却未分类�
 | 状态 | 条数 | 分类方式 |
 |---|---|---|
 | `M` 修改 | 40 | 逐条 manifest entry（每条都落在下面五段之一） |
-| `A` 新增 | 17 | 逐条 manifest entry（11 条 `host` + 6 条 `fork-held`） |
+| `A` 新增 | 17 | 逐条 manifest entry（14 条 `host` + 3 条 `fork-held`） |
 | `D` 删除 | 3417 | **无 manifest entry**：结构性规则自动归 `prune-trim`（见第 5 段） |
 
 > 本节不假装自己是「全部改动面」的权威列表——它是清单的导读。要看权威列表、
