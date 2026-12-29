@@ -85,6 +85,8 @@ import * as TuiAudio from "./audio"
 import { win32DisableProcessedInput, win32FlushInputBuffer } from "./terminal-win32"
 import { destroyRenderer, safeTerminalTitle } from "./util/renderer"
 import { cliErrorMessage, errorFormat } from "./util/error"
+// 品牌接线行（fork）：终端标题只从 brand.ts 取常量，本文件不内联任何品牌字面值。
+import { BRAND_NAME, BRAND_TERMINAL_PREFIX } from "./brand"
 
 registerOpencodeSpinner()
 
@@ -462,24 +464,24 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
     if (!terminalTitleEnabled() || Flag.OPENCODE_DISABLE_TERMINAL_TITLE) return
 
     if (route.data.type === "home") {
-      safeTerminalTitle(renderer, "OpenCode")
+      safeTerminalTitle(renderer, BRAND_NAME)
       return
     }
 
     if (route.data.type === "session") {
       const session = sync.session.get(route.data.sessionID)
       if (!session || isDefaultTitle(session.title)) {
-        safeTerminalTitle(renderer, "OpenCode")
+        safeTerminalTitle(renderer, BRAND_NAME)
         return
       }
 
       const title = session.title.length > 40 ? session.title.slice(0, 37) + "…" : session.title
-      safeTerminalTitle(renderer, `OC | ${title}`)
+      safeTerminalTitle(renderer, `${BRAND_TERMINAL_PREFIX} | ${title}`)
       return
     }
 
     if (route.data.type === "plugin") {
-      safeTerminalTitle(renderer, `OC | ${route.data.id}`)
+      safeTerminalTitle(renderer, `${BRAND_TERMINAL_PREFIX} | ${route.data.id}`)
     }
   })
 
