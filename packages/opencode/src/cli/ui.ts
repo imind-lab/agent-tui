@@ -1,9 +1,8 @@
 import { EOL } from "os"
 import { Schema } from "effect"
+import { BRAND_NAME, BRAND_VERSION } from "./host/brand"
 
-// 品牌常量与 tui/src/brand.ts 保持同步。
-export const BRAND_NAME = "ImindDebugger"
-export const BRAND_VERSION = "0.1.0"
+export { BRAND_NAME, BRAND_VERSION }
 
 export class CancelledError extends Schema.TaggedErrorClass<CancelledError>()("UICancelledError", {}) {}
 

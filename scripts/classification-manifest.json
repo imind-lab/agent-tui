@@ -156,8 +156,12 @@
     "note": "裁剪：直连运输层（fork 宿主核心，保持裁剪态）"
   },
   "packages/opencode/src/cli/ui.ts": {
-    "category": "prune-trim",
-    "note": "裁剪：BRAND_NAME 同步 ImindDebugger（保持裁剪态）"
+    "category": "opentui-adaptation",
+    "note": "上游文件，仅留一条接线行：品牌常量改为 import 自 ./host/brand 并 re-export，保持 `from \"./cli/ui\"` 的既有导入面不破。品牌字面值已不在本文件内（SudoDebugger→ImindDebugger 的改动搬进 host/brand.ts）"
+  },
+  "packages/opencode/src/cli/host/brand.ts": {
+    "category": "host",
+    "note": "fork 自有：opencode CLI 侧品牌常量 BRAND_NAME/BRAND_VERSION，与 packages/tui/src/brand.ts 同源约定（index.test.ts 钉住二者一致）。自上游 cli/ui.ts 搬出，使上游文件不再内联 fork 品牌文案"
   },
   "packages/opencode/src/cli/script-name.ts": {
     "category": "host",

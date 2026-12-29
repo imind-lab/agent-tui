@@ -88,7 +88,7 @@ bun scripts/classify-fork-diff.ts    # 门禁：任何「有差异却未分类�
 > 或要判断某个新差异该归哪类，读 `scripts/classification-manifest.json`；
 > 门禁会替你抓住漏分类的文件。
 
-### 1. 隔离层（category `host`，18 条）
+### 1. 隔离层（category `host`，19 条）
 
 fork 自有代码：品牌、宿主接线、fork 自有测试与工具。
 
@@ -97,12 +97,12 @@ fork 自有代码：品牌、宿主接线、fork 自有测试与工具。
 
 #### 1a. `host/` 目录（隔离层落点）
 
-仓内**只有** `packages/tui/src/host/` 一个 `host/` 目录
-（`packages/opencode/src/cli/host/` 不存在），且它**只有一个文件**：
+仓内有**两个** `host/` 目录，共**两个**文件：
 
 | 文件 | 内容 |
 |---|---|
 | `packages/tui/src/host/presentation.ts` | 会话续接提示 `sessionEpilogueHost`：品牌行取 `BRAND_NAME`/`BRAND_VERSION`，resume hint 指向 `trace32-agent -s <id>`（父仓 `Cargo.toml` 的真实二进制名——通用的 `agent` 不在 PATH 上，照抄会指向 `command not found`）。fork 品牌逻辑自上游 `src/util/presentation.ts` 搬出，上游文件已恢复逐字节一致（`git diff 593ec8a..HEAD -- packages/tui/src/util/presentation.ts` 为空，`scripts/classify-fork-diff.test.ts` 钉住这一点） |
+| `packages/opencode/src/cli/host/brand.ts` | opencode CLI 侧品牌常量 `BRAND_NAME` / `BRAND_VERSION`，与 `packages/tui/src/brand.ts` 同源约定（`packages/opencode/src/index.test.ts` 钉住二者一致）。自上游 `src/cli/ui.ts` 搬出——那个文件里原本就地写着 `BRAND_NAME`，是 fork 品牌逻辑渗进上游文件内部的唯一一处；现在上游文件只剩一条 import/re-export 接线行（见第 2 段），`scripts/classify-fork-diff.test.ts` 钉住它不再含任何品牌字面值 |
 
 **不要**以为 host 类文件都住在 `host/` 目录下——见 1b。
 
@@ -137,6 +137,7 @@ fork 自有代码：品牌、宿主接线、fork 自有测试与工具。
 | `packages/tui/src/component/logo.tsx:4` | fork-held | `import { logoImage } from "../logo-pixels"` |
 | `packages/tui/src/host/presentation.ts:2` | host | `import { BRAND_NAME, BRAND_VERSION } from "../brand"` |
 | `packages/tui/src/util/presentation.ts:1` | upstream-identical | 上游文件，仍 import `../brand`（fork 改的是常量值，不是这个文件的形状） |
+| `packages/opencode/src/cli/ui.ts:3-5` | opentui-adaptation（该文件相对基线的**唯一**差分） | `import { BRAND_NAME, BRAND_VERSION } from "./host/brand"` + 紧随的 `export { BRAND_NAME, BRAND_VERSION }`。基线这里就地写着 `export const BRAND_NAME = "SudoDebugger"` / `BRAND_VERSION = "0.1.0"`，fork 曾把值改成 `ImindDebugger`——现在字面值全部搬进 `cli/host/brand.ts`，上游文件只留接线行。**升级后若这两行被上游改回就地声明，品牌会静默退回 `SudoDebugger`**；`scripts/classify-fork-diff.test.ts` 钉住该文件不含任何品牌字面值且接线行在位 |
 | `packages/opencode/src/index.ts` | prune-trim | import `cli/script-name.ts` 的 `SCRIPT_NAME` |
 | `packages/opencode/src/cli/cmd/attach.ts` | prune-trim | 动态 import `cli/tui/plugin-host.ts` |
 | `packages/opencode/src/config/plugin.ts` | prune-trim | import 本地 `./plugin-spec`（原 `@/plugin/shared` 已裁） |
@@ -145,12 +146,12 @@ fork 自有代码：品牌、宿主接线、fork 自有测试与工具。
 生产调用方（`scripts/reachability.test.ts` 把它钉成已知不可达候选）——保留是为
 了与上游逐字节一致，升级时无需为它做任何事。
 
-### 3. opentui 升级适配（category `opentui-adaptation`，15 条）
+### 3. opentui 升级适配（category `opentui-adaptation`，16 条）
 
 为用官方 `ImageRenderable` 直接显示 PNG logo，`@opentui/{core,keymap,solid}`
 从 0.4.5 升到 0.9.19（两侧 catalog 同步：本仓根 + 消费方主仓根）。
 
-**动作**：这 15 个文件**必须留在 fork 版**——每条差分都是 0.9.19 的破坏面修复，
+**动作**：这 16 个文件**必须留在 fork 版**——每条差分都是 0.9.19 的破坏面修复，
 回退到上游版会当场编译/运行失败。升级上游时把上游改动**重放**到 fork 版上，
 不要整文件覆盖。下表逐点列出破坏面与落点（全部 TDD，测试 29 fail → 0）：
 
@@ -165,9 +166,13 @@ fork 自有代码：品牌、宿主接线、fork 自有测试与工具。
 | 7 | **退出时组件卸载清理与 epilogue 读取竞态**：`exitFn` 销毁前置 `exiting` 标志，epilogue `onCleanup` 仅 `!exiting` 时清空（退出销毁保留 epilogue，导航离开仍清） | `packages/tui/src/context/exit.tsx`（`Exit` 类型加 `exiting`）、`packages/tui/src/app.tsx`、`packages/tui/src/routes/session/index.tsx` |
 | 8 | **typecheck 破坏面**（tsgo --noEmit；均非迁移 diff 引入，0.9.19 必暴露）：<br>· `TextareaRenderable.getLayoutNode()` 移除 → 删冗余 `markDirty()`（0.9.19 `insertText` 内部已 `requestRender`）<br>· `MarkdownProps.internalBlockMode` 移除 → 删该 prop（0.9.19 原生 markdown 默认按顶层块渲染，语义等价）<br>· `CliRendererConfig.useThread` 移除 → 测试 `createTestRenderer` 删该选项<br>· plugin `TuiConfigView` 的 `tui` 段是 `Record<string, unknown>`，静态无 `scroll_*` 键 → `getScrollAcceleration` 参数改 `ScrollConfig & Record<string, unknown>` 交集，保留字段访问类型 | `packages/tui/src/component/prompt/index.tsx`、`packages/tui/src/routes/session/index.tsx`、`packages/tui/test/no-model-connect-command.test.tsx`、`packages/tui/src/util/scroll.ts` |
 
-15 条 = 11 个源文件（`packages/tui/src/`）+ 4 个测试/快照
-（`packages/tui/test/`）。表中路径与 `scripts/classification-manifest.json` 的键
-逐字一致，可直接 grep 核对。
+16 条 = 12 个源文件（`packages/tui/src/` 11 个 + `packages/opencode/src/cli/ui.ts`）
++ 4 个测试/快照（`packages/tui/test/`）。表中路径与
+`scripts/classification-manifest.json` 的键逐字一致，可直接 grep 核对。
+
+`packages/opencode/src/cli/ui.ts` 是本段里**唯一不是 0.9.19 破坏面**的一条：它归这个
+category 只因为它是「上游文件里的 fork 接线行」（见第 2 段），而非 opentui API 适配。
+升级时按第 2 段那行核对，不要在本段的破坏面表里找它。
 
 **未处理项**：solid-js peer 警告（0.9.19 要求 `^1.9.12`，agent-tui 根
 `patchedDependencies` 钉 `solid-js@1.9.10`）目前仅警告未阻断，暂不处理；若后续
@@ -213,14 +218,13 @@ logo 相关历史结论（改这块前必读，避免重走弯路）：
 **动作**：**保持删除 / 保持裁剪态**。上游重新引入这些面时先裁决再收编，不要
 默认收编；也不要因为「上游有」就把 fork 删掉的文件补回来。
 
-#### 5a. 有 manifest entry 的裁剪连带（18 条，逐条可查）
+#### 5a. 有 manifest entry 的裁剪连带（17 条，逐条可查）
 
 | 文件 | 裁剪内容 |
 |---|---|
 | `packages/opencode/src/index.ts` | 命令面缩到 `attach`/`version`/`help`/`completion`；静态 import 只留 `AttachCommand`；`scriptName` 取自 `cli/script-name.ts` |
 | `packages/opencode/src/cli/cmd/attach.ts` | 删非直连 HTTP/mini/replay 分支与 `ServerAuth` import；直连分支保留原样（动态 import `direct` / `layer` / `config/tui` / `plugin-host`） |
 | `packages/opencode/src/cli/tui/direct.ts` | 直连运输层（fork 宿主核心）。相对基线只增不改协议：默认日志路径 `.trace32-agent` → `.agent-tui`、三处 `error` 监听防未捕获异常、`childExited` 标志避免 cleanup 空等 2s、`rest_reply` 的 `id`/`status` 非有限数即丢帧（`NaN` 关联不上且 `new Response(body,{status:NaN})` 抛 RangeError）、导出 `child` 供测试。**spawn 行、帧循环、REST 关联表逻辑不动** |
-| `packages/opencode/src/cli/ui.ts` | `BRAND_NAME` 同步 `ImindDebugger`（与 `src/cli/script-name.ts` 同源约定） |
 | `packages/opencode/src/config/plugin.ts` | `@/plugin/shared` import 改本地 `./plugin-spec` |
 | `packages/plugin/src/index.ts` | v1 服务端插件 API 面移除，只留 TUI 宿主消费的类型 |
 | `packages/core/src/effect/app-node-builder.ts` | location service map 自动装配分支移除 |
