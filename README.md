@@ -76,12 +76,12 @@ stdout 只写协议帧等硬性约束）以消费方主仓
 bun scripts/classify-fork-diff.ts    # 门禁：任何「有差异却未分类」的文件 → exit 1
 ```
 
-清单与 git 的对应关系（基线 `593ec8a` → HEAD，共 3474 条差异）：
+清单与 git 的对应关系（基线 `593ec8a` → HEAD，共 3475 条差异）：
 
 | 状态 | 条数 | 分类方式 |
 |---|---|---|
 | `M` 修改 | 40 | 逐条 manifest entry（每条都落在下面五段之一） |
-| `A` 新增 | 17 | 逐条 manifest entry（14 条 `host` + 3 条 `fork-held`） |
+| `A` 新增 | 18 | 逐条 manifest entry（15 条 `host` + 3 条 `fork-held`） |
 | `D` 删除 | 3417 | **无 manifest entry**：结构性规则自动归 `prune-trim`（见第 5 段） |
 
 > 本节不假装自己是「全部改动面」的权威列表——它是清单的导读。要看权威列表、
@@ -133,11 +133,15 @@ fork 自有代码：品牌、宿主接线、fork 自有测试与工具。
 
 隔离层能成立，靠的是「上游文件的 import 指向 fork 落点」这一小组接线行。
 它们本身不是清单条目，而是**上游文件里的差分位置**——升级时最容易被上游重写
-覆盖掉，逐条核对：
+覆盖掉，逐条核对。
+
+**动作**：逐行核对下表；任何一行被上游改写覆盖，就按「内容」列写明的落点手工
+重接（接线行极小，重接成本低于任何自动化手段）。这些行**没有**独立 category，
+门禁不会替你抓它们——第 2 段是手册里唯一纯靠人工核对的一节。
 
 | 接线点 | 类别 | 内容 |
 |---|---|---|
-| `packages/tui/src/routes/session/index.tsx:72` | opentui-adaptation（该文件整体归 0.9.19 适配） | `import { sessionEpilogueHost } from "../../host/presentation"`；基线这里是 `import { sessionEpilogue } from "../../util/presentation"`。**升级后若这行被上游改回 `util/presentation`，品牌/二进制名会静默退回上游值** |
+| `packages/tui/src/routes/session/index.tsx:72` | opentui-adaptation（该文件整体归 0.9.19 适配） | `import { sessionEpilogueHost } from "../../host/presentation"`；基线这里是 `import { sessionEpilogue } from "../../util/presentation"`。**升级后若这行被上游改回 `util/presentation`，隔离就静默失效**——注意这**今天还看不出行为差别**：两个函数当前产出逐字节相同（基线 `593ec8a` 的 `util/presentation.ts:13` 本来就写着 `trace32-agent -s`，本次提取真正搬动的只有 3 行注释），所以回退不会让品牌或二进制名当场出错。隔离的价值是**结构性的**：`host/` 版是 fork 将来改文案（品牌行、resume hint 措辞）的落点，上游文件必须保持逐字节一致；接线一旦回退，后续任何品牌改动都会落在会被升级覆盖的上游文件里。`packages/tui/test/util/presentation.test.ts` 用源码级断言钉住这行 import（纯行为测试看不见它——那 217 个测试对这行回退全绿） |
 | `packages/tui/src/component/logo.tsx:4` | fork-held | `import { logoImage } from "../logo-pixels"` |
 | `packages/tui/src/host/presentation.ts:2` | host | `import { BRAND_NAME, BRAND_VERSION } from "../brand"` |
 | `packages/tui/src/util/presentation.ts:1` | upstream-identical | 上游文件，仍 import `../brand`（fork 改的是常量值，不是这个文件的形状） |
@@ -149,6 +153,17 @@ fork 自有代码：品牌、宿主接线、fork 自有测试与工具。
 `packages/tui/src/util/presentation.ts` 的 `sessionEpilogue` 在 fork 里已无
 生产调用方（`scripts/reachability.test.ts` 把它钉成已知不可达候选）——保留是为
 了与上游逐字节一致，升级时无需为它做任何事。
+
+> **勿删：测试钉住它逐字节等于上游。** 这个文件是零引用死副本，
+> `scripts/reachability.ts` 每次都把它列为不可达候选，但**不要**据此删它：
+> `scripts/reachability.test.ts` 的「the reachability result on this repo is
+> pinned」正向断言它必须出现在不可达候选里，删了文件该断言即红（已实测）。
+> 另需知道：单删这个文件**不会**让 `bun scripts/classify-fork-diff.ts` 变红——
+> 它没有 manifest entry，删掉后只是从 diff 里消失，门禁照常 exit 0；
+> `classify()` 会把它判成 `upstream-identical`，所以那条
+> 「util/presentation.ts is upstream-identical」测试也依然通过。
+> 真正拦下删除的是上面那个可达性断言。它是「上游文件已恢复上游态」这一
+> 不变量的活体证据，不是遗漏。
 
 ### 3. opentui 升级适配（category `opentui-adaptation`，16 条）
 
@@ -228,7 +243,7 @@ logo 相关历史结论（改这块前必读，避免重走弯路）：
 |---|---|
 | `packages/opencode/src/index.ts` | 命令面缩到 `attach`/`version`/`help`/`completion`；静态 import 只留 `AttachCommand`；`scriptName` 取自 `cli/script-name.ts` |
 | `packages/opencode/src/cli/cmd/attach.ts` | 删非直连 HTTP/mini/replay 分支与 `ServerAuth` import；直连分支保留原样（动态 import `direct` / `layer` / `config/tui` / `plugin-host`） |
-| `packages/opencode/src/cli/tui/direct.ts` | 直连运输层（fork 宿主核心）。相对基线只增不改协议：默认日志路径 `.trace32-agent` → `.agent-tui`、三处 `error` 监听防未捕获异常、`childExited` 标志避免 cleanup 空等 2s、`rest_reply` 的 `id`/`status` 非有限数即丢帧（`NaN` 关联不上且 `new Response(body,{status:NaN})` 抛 RangeError）、导出 `child` 供测试。**spawn 行、帧循环、REST 关联表逻辑不动** |
+| `packages/opencode/src/cli/tui/direct.ts` | 直连运输层（fork 宿主核心）。相对基线只增不改协议：默认日志路径 `.trace32-agent` → `.agent-tui`、四处 `error` 监听防未捕获异常（`:51`/`:52`/`:53` 是 spawn 出的 stdin/stdout/stderr 三个流，`:70` 是 stderr 日志写流）、`childExited` 标志避免 cleanup 空等 2s、`rest_reply` 的 `id`/`status` 非有限数即丢帧（`NaN` 关联不上且 `new Response(body,{status:NaN})` 抛 RangeError）、导出 `child` 供测试。**spawn 行、帧循环、REST 关联表逻辑不动** |
 | `packages/opencode/src/config/plugin.ts` | `@/plugin/shared` import 改本地 `./plugin-spec` |
 | `packages/plugin/src/index.ts` | v1 服务端插件 API 面移除，只留 TUI 宿主消费的类型 |
 | `packages/core/src/effect/app-node-builder.ts` | location service map 自动装配分支移除 |
@@ -268,7 +283,7 @@ git 报告为 `D` 的**全部**路径由 `scripts/classify-fork-diff.ts` 的结�
    的文件要么有 manifest entry，要么是被删的路径。它不会漏掉「未分类的修改」。
 2. 意外丢失的信号是 `A`/`M` 状态，不是 `D`：
    ```bash
-   git diff --name-status 593ec8a..HEAD | awk '$1 !~ /^D/'   # 应恰好等于清单条目（57 条去重后）
+   git diff --name-status 593ec8a..HEAD | awk '$1 !~ /^D/'   # 应恰好等于清单条目（58 条去重后）
    ```
    任何出现在这里的**清单外**路径都该被门禁拦下（exit 1）。
 3. 反向自查（怀疑某文件被误删时）：
@@ -292,7 +307,9 @@ git 报告为 `D` 的**全部**路径由 `scripts/classify-fork-diff.ts` 的结�
    `host/presentation` import）；
 7. 品牌 / logo / 脚本名按 `brand.ts` / `logo-pixels.ts`（+ `logo.png`）/
    `script-name.ts` 当前设定重放；
-8. 回归全绿 + `bun scripts/classify-fork-diff.ts` exit 0 + 残留扫描零非白名单命中，
+8. 回归全绿（`packages/tui` `tsgo --noEmit` 0 错；`packages/opencode` 的那条
+   `mime-types` TS7016 是预存的，见「回归」节）+
+   `bun scripts/classify-fork-diff.ts` exit 0 + 残留扫描零非白名单命中，
    再发新 tag。
 
 > **已知不一致（升级前须知）**：根 `bunfig.toml` 的 `[test] root` 哨兵会把根目录
@@ -316,6 +333,27 @@ cd tests && bun test direct-protocol.test.ts       # 直连线协议集成测试
 后端：hello / server.connected / rest→rest_reply / 坏帧忽略 / 单帧异常回 500 /
 quit 优雅退出）。
 
+类型检查按包跑（`packages/tui` / `packages/opencode` 各有 `bun run typecheck`
+= `tsgo --noEmit`）。**门槛只覆盖 `packages/tui`**，别把「包级 tsgo 0 错」读成
+「全部包 0 错」：
+
+```bash
+cd packages/tui && bun run typecheck      # 预期 exit 0，0 错
+cd packages/opencode && bun run typecheck # 预期 exit 2，恰好 1 条预存错误（见下）
+```
+
+> **`packages/opencode` 的那条预存错误（别去找它，不是本仓引入的）**：
+> `../core/src/fs-util.ts(5,24): error TS7016: Could not find a declaration file
+> for module 'mime-types'`，仅此一条，`tsgo` 因此 exit 2。
+> 成因是 `packages/core/package.json` 依赖 `mime-types@3.0.2` 但没装
+> `@types/mime-types`（该 `@types` 包在 `node_modules/.bun/` 里以传递依赖形式存在，
+> 却没被 hoist 到根 `node_modules/@types/`，`packages/core` 也就看不见它）。
+> `packages/core/src/fs-util.ts` 与基线 `593ec8a` **逐字节相同**（已 diff 核对），
+> 基线树上同一个 `import { lookup } from "mime-types"` 报的是同源的 TS2307
+> （模块完全解析不到）——即这条错误是**环境/依赖提升问题，早于本分支存在**，
+> 不是 fork 改动引入的回归。要消掉它给 `packages/core` 补 `@types/mime-types`
+> devDependency，但那是独立的一笔改动，别顺手塞进升级或品牌改动里。
+
 构建闭包检查（**必须带 `--external`** 跳过仓库锁文件缺失的跨平台 `@opentui/core-*`
 可选依赖；**必须用 `--outdir`**——入口图会产出音频/wasm 等多文件，`--outfile`
 单文件形式会因多输出报错；裸 `bun build` 不加旗标会报解析失败，均属预期）：
@@ -324,7 +362,9 @@ quit 优雅退出）。
 bun build --target bun src/index.ts --outdir /tmp/agent-tui-build \
   --external "@opentui/core-darwin-*" --external "@opentui/core-linux-*" \
   --external "@opentui/core-win32-*" --cwd packages/opencode
-# 预期：Bundled 1405 modules, 0 errors
+# 预期：0 errors。这里**不写死 bundled 模块数**：那个数字没有任何清单或 git 命令
+# 能复现，已两次过期（1400 → 1405 → 1406），且每次依赖 bump 都会再过期一次。
+# 「0 errors」才是可机械核对的那一半。
 ```
 
 ## License
