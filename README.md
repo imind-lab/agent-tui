@@ -102,7 +102,7 @@ fork 自有代码：品牌、宿主接线、fork 自有测试与工具。
 | 文件 | 内容 |
 |---|---|
 | `packages/tui/src/host/presentation.ts` | 会话续接提示 `sessionEpilogueHost`：品牌行取 `BRAND_NAME`/`BRAND_VERSION`，resume hint 指向 `trace32-agent -s <id>`（父仓 `Cargo.toml` 的真实二进制名——通用的 `agent` 不在 PATH 上，照抄会指向 `command not found`）。fork 品牌逻辑自上游 `src/util/presentation.ts` 搬出，上游文件已恢复逐字节一致（`git diff 593ec8a..HEAD -- packages/tui/src/util/presentation.ts` 为空，`scripts/classify-fork-diff.test.ts` 钉住这一点） |
-| `packages/opencode/src/cli/host/brand.ts` | opencode CLI 侧品牌常量 `BRAND_NAME` / `BRAND_VERSION`，与 `packages/tui/src/brand.ts` 同源约定（`packages/opencode/src/index.test.ts` 钉住二者一致）。自上游 `src/cli/ui.ts` 搬出——那个文件里原本就地写着 `BRAND_NAME`，是 fork 品牌逻辑渗进上游文件内部的唯一一处；现在上游文件只剩一条 import/re-export 接线行（见第 2 段），`scripts/classify-fork-diff.test.ts` 钉住它不再含任何品牌字面值 |
+| `packages/opencode/src/cli/host/brand.ts` | opencode CLI 侧品牌常量 `BRAND_NAME` / `BRAND_VERSION`，与 `packages/tui/src/brand.ts` 同源约定（`packages/opencode/src/index.test.ts` 钉住二者一致）。自上游 `src/cli/ui.ts` 搬出——那个文件里原本就地写着 `BRAND_NAME`，是 fork 品牌逻辑渗进上游文件内部的唯一一处；现在上游文件只剩两行接线（import + re-export，见第 2 段），`scripts/classify-fork-diff.test.ts` 钉住它不再含任何品牌字面值 |
 
 **不要**以为 host 类文件都住在 `host/` 目录下——见 1b。
 
