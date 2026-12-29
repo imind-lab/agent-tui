@@ -14,10 +14,16 @@
 //   bun test ./scripts/classify-fork-diff.test.ts
 
 import { expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { fileURLToPath } from "node:url"
 import {
   classify,
   loadManifest,
+  manifestPathOf,
+  packageJsonPathOf,
+  repoRootOf,
   runFullScan,
   scanAll,
   tuiExportsRegression,
@@ -51,10 +57,7 @@ test("cli/ui.ts carries no fork brand literal, only a wiring line", () => {
   //   基线第 5 行是 `export const BRAND_NAME = "SudoDebugger"`，fork 曾就地
   //   把它改成 "ImindDebugger"——那正是「fork 逻辑渗进上游文件内部」的违规。
   //   现在文件里不得再出现任何品牌字面值，只允许 re-export 的名字。
-  const src = readFileSync(
-    new URL("../packages/opencode/src/cli/ui.ts", import.meta.url).pathname,
-    "utf8",
-  )
+  const src = readFileSync(fileURLToPath(new URL("../packages/opencode/src/cli/ui.ts", import.meta.url)), "utf8")
   // 不得再声明品牌常量（`= "..."` 形式），只能 re-export 名字
   expect(/export const BRAND_NAME\s*=/.test(src)).toBe(false)
   expect(/export const BRAND_VERSION\s*=/.test(src)).toBe(false)
@@ -155,4 +158,43 @@ test("an upstream-identical entry for a path with no diff at all is legitimate",
 test("baseline tui package.json exports are all still exported", () => {
   // 回归保护：任何任务删了上游公共导出即红（spec 验收「导出面只增不减」）
   expect(tuiExportsRegression()).toBe(true)
+})
+
+// 路径构造必须容忍带空格 / 非 ASCII 的仓路径。
+//
+// `new URL(...).pathname` 会把路径**百分号编码**：仓被拷到 `/tmp/sp ace/` 时
+// pathname 是 `/tmp/sp%20ace/scripts/...`，readFileSync 找不到这个文件，门禁
+// 直接 ENOENT 崩掉（已实测复现）。用户完全可能把仓放在带空格或中文的目录里。
+// `fileURLToPath` 才是 file: URL → 文件系统路径的正确转换。
+//
+// 这条测试必须**真的**踩到带空格的路径才有牙齿：只断言 existsSync(本仓路径)
+// 在缺陷版本下照样为真（本仓路径没有空格，编码与否都一样），所以这里用
+// mkdtemp 造一个带空格的目录，再让三个路径构造函数从那里出发。
+test("manifest / repo-root / package.json paths survive a spaced repo path", () => {
+  const spaced = mkdtempSync(join(tmpdir(), "sp ace "))
+  try {
+    // 在该目录下造出 scripts/classification-manifest.json 与 packages/tui/package.json，
+    // 模拟「仓被放在带空格的目录里」。
+    mkdirSync(join(spaced, "scripts"), { recursive: true })
+    mkdirSync(join(spaced, "packages", "tui"), { recursive: true })
+    writeFileSync(join(spaced, "scripts", "classification-manifest.json"), "{}")
+    writeFileSync(join(spaced, "packages", "tui", "package.json"), "{}")
+    // 假装本脚本就住在那个带空格的 scripts/ 目录里。
+    const fakeMeta = new URL(`file://${encodeURI(spaced)}/scripts/classify-fork-diff.ts`)
+
+    // 三个构造函数都必须还原出**磁盘上真实存在**的路径。
+    // 用 .pathname 的实现会返回 `/tmp/sp%20ace/scripts/...`，existsSync 为假。
+    expect(existsSync(manifestPathOf(fakeMeta))).toBe(true)
+    expect(existsSync(packageJsonPathOf(fakeMeta))).toBe(true)
+    expect(existsSync(repoRootOf(fakeMeta))).toBe(true)
+    // 且构造出的路径本身不得残留百分号编码。
+    expect(manifestPathOf(fakeMeta)).not.toContain("%20")
+    expect(packageJsonPathOf(fakeMeta)).not.toContain("%20")
+    expect(repoRootOf(fakeMeta)).not.toContain("%20")
+    // 顺带钉住转换语义本身：file: URL 的 %20 必须还原成空格。
+    expect(fileURLToPath(new URL("file:///tmp/sp%20ace/scripts/x.ts"))).toBe("/tmp/sp ace/scripts/x.ts")
+    expect(new URL("file:///tmp/sp%20ace/scripts/x.ts").pathname).toBe("/tmp/sp%20ace/scripts/x.ts")
+  } finally {
+    rmSync(spaced, { recursive: true, force: true })
+  }
 })

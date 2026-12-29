@@ -26,8 +26,21 @@
 
 import { readFileSync } from "node:fs"
 import { spawnSync } from "node:child_process"
+import { fileURLToPath } from "node:url"
 
 export const BASELINE = "593ec8a"
+
+/**
+ * file: URL → 文件系统路径。
+ *
+ * **不要**用 `new URL(...).pathname`：它返回的是**百分号编码**后的路径，
+ * 仓被放在带空格（`/tmp/sp ace`）或非 ASCII（中文）目录里时会变成
+ * `/tmp/sp%20ace/...`，readFileSync 直接 ENOENT，门禁当场崩掉。
+ * `fileURLToPath` 才做正确的反转义。
+ */
+export function fileUrlPath(url: URL): string {
+  return fileURLToPath(url)
+}
 
 export type Category =
   | "upstream-identical"
@@ -51,7 +64,7 @@ const VALID_CATEGORIES: ReadonlySet<Category> = new Set([
   "prune-trim",
 ])
 
-const MANIFEST_PATH = new URL("./classification-manifest.json", import.meta.url).pathname
+const MANIFEST_PATH = fileUrlPath(new URL("./classification-manifest.json", import.meta.url))
 
 /** 读取并校验分类清单。 */
 export function loadManifest(path: string = MANIFEST_PATH): Manifest {
@@ -153,7 +166,25 @@ function checkConsistency(
 
 function repoRoot(): string {
   // scripts/ 的上一级即 agent-tui 仓根
-  return new URL("..", import.meta.url).pathname
+  return fileUrlPath(new URL("..", import.meta.url))
+}
+
+/** 测试用：从任意 file: URL 出发求仓根（与本脚本运行时用的是同一套转换）。 */
+export function repoRootOf(metaUrl: string | URL): string {
+  const base = typeof metaUrl === "string" ? new URL(metaUrl) : metaUrl
+  return fileUrlPath(new URL("..", base))
+}
+
+/** 测试用：分类清单路径。 */
+export function manifestPathOf(metaUrl: string | URL): string {
+  const base = typeof metaUrl === "string" ? new URL(metaUrl) : metaUrl
+  return fileUrlPath(new URL("./classification-manifest.json", base))
+}
+
+/** 测试用：packages/tui/package.json 路径。 */
+export function packageJsonPathOf(metaUrl: string | URL): string {
+  const base = typeof metaUrl === "string" ? new URL(metaUrl) : metaUrl
+  return fileUrlPath(new URL("../packages/tui/package.json", base))
 }
 
 /** `git diff --name-status BASELINE..HEAD` 的每行：{ status, path }。 */
@@ -271,10 +302,7 @@ export function tuiExportsRegression(): boolean {
   }
   const baseline = JSON.parse(baselineResult.stdout) as { exports?: Record<string, unknown> }
   const baselineExports = baseline.exports ?? {}
-  const currentText = readFileSync(
-    new URL("../packages/tui/package.json", import.meta.url).pathname,
-    "utf8",
-  )
+  const currentText = readFileSync(packageJsonPathOf(import.meta.url), "utf8")
   const current = JSON.parse(currentText) as { exports?: Record<string, unknown> }
   const currentExports = current.exports ?? {}
   for (const key of Object.keys(baselineExports)) {
