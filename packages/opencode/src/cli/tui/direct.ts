@@ -24,6 +24,8 @@ export type DirectTransport = {
   fetch: typeof fetch
   events: EventSource
   cleanup: () => Promise<void>
+  /** 后端子进程句柄。只给测试用（制造后端死亡、喂桩命令）；生产代码不碰。 */
+  child: import("node:child_process").ChildProcess
 }
 
 type RestReply = { status: number; body: unknown }
@@ -42,6 +44,14 @@ export async function createDirectTransport(): Promise<DirectTransport> {
     windowsHide: true,
   })
 
+  // Stream 'error' events arrive asynchronously (EPIPE when the backend dies,
+  // ERR_STREAM_WRITE_AFTER_END on a late write); with no listener they become
+  // uncaught exceptions. The try/catch around child.stdin.write only catches
+  // synchronous throws, so attach handlers here too.
+  child.stdin?.on("error", () => {})
+  child.stdout?.on("error", () => {})
+  child.stderr?.on("error", () => {})
+
   // stderr → 日志文件：TUI 全屏绘制，任何进终端的字节都会打乱渲染。
   // TRACE32_LOG_DIR 可覆盖（launcher 按工作目录注入，同机并发实例互不
   // 混写）；与后端 session_log 共用同一目录约定。
@@ -54,6 +64,12 @@ export async function createDirectTransport(): Promise<DirectTransport> {
   try {
     mkdirSync(path.dirname(logPath), { recursive: true })
     errStream = createWriteStream(logPath, { flags: "a" })
+    // A write stream with no 'error' listener turns an async failure (EPIPE,
+    // ERR_STREAM_WRITE_AFTER_END when the backend's final stderr flush lands
+    // after we ended the stream) into an uncaught exception. Log, don't crash.
+    errStream.on("error", (error) => {
+      process.stderr.write(`[direct] log stream error: ${String(error)}\n`)
+    })
     child.stderr.pipe(errStream)
   } catch {
     // 日志打不开不影响直连（静默吞掉）
@@ -136,7 +152,12 @@ export async function createDirectTransport(): Promise<DirectTransport> {
     HELLO_TIMEOUT_MS,
   )
   child.once("error", (err) => rejectHello(err))
+  // Track exit so cleanup does not wait 2000ms for an exit event that already
+  // fired (a backend that crashed mid-session), and so it does not kill a dead
+  // pid.
+  let childExited = false
   child.once("exit", (code) => {
+    childExited = true
     clearTimeout(helloTimer)
     if (!helloDone) {
       rejectHello(new Error(`direct 后端提前退出 (exit code=${code})`))
@@ -166,11 +187,18 @@ export async function createDirectTransport(): Promise<DirectTransport> {
       return
     }
     if (kind === "rest_reply") {
+      // Ignore malformed frames (CLAUDE.md: bad frames are ignored). `id` must
+      // be a finite number: a missing/non-numeric id yields NaN, and
+      // `pendingRest.get(NaN)` never matches (NaN !== NaN), so the reply would
+      // hang until the 30s REST timeout instead of being dropped. Same for
+      // `status` — `new Response(body, { status: NaN })` throws RangeError.
       const id = Number(frame["id"])
+      const status = Number(frame["status"])
+      if (!Number.isFinite(id) || !Number.isFinite(status)) return
       const settle = pendingRest.get(id)
       if (settle) {
         pendingRest.delete(id)
-        settle.resolve({ status: Number(frame["status"]), body: frame["body"] })
+        settle.resolve({ status, body: frame["body"] })
       }
       return
     }
@@ -194,6 +222,13 @@ export async function createDirectTransport(): Promise<DirectTransport> {
   }
 
   const cleanup = async () => {
+    // Already gone: nothing to quit, wait for, or kill. Waiting would block the
+    // full 2s for an exit event that fired long ago.
+    if (childExited) {
+      lines.close()
+      errStream?.end()
+      return
+    }
     if (child.stdin.writable) {
       try {
         child.stdin.write(JSON.stringify({ kind: "quit" }) + "\n")
@@ -201,11 +236,16 @@ export async function createDirectTransport(): Promise<DirectTransport> {
         // 管道已关，交给 kill 兜底
       }
     }
+    let timer: ReturnType<typeof setTimeout> | undefined
     const exited = await Promise.race([
       new Promise<boolean>((resolve) => child.once("exit", () => resolve(true))),
-      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 2000)),
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), 2000)
+      }),
     ])
-    if (!exited) child.kill()
+    // Clear whichever branch lost, so a late exit cannot keep the process alive.
+    clearTimeout(timer)
+    if (!exited && !childExited) child.kill()
     lines.close()
     errStream?.end()
   }
@@ -217,5 +257,5 @@ export async function createDirectTransport(): Promise<DirectTransport> {
     errStream?.end()
     throw err
   })
-  return { url: MARKER_URL, fetch: directFetch, events, cleanup }
+  return { url: MARKER_URL, fetch: directFetch, events, cleanup, child }
 }

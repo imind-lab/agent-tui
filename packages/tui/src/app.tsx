@@ -168,7 +168,13 @@ function errorMessage(error: unknown) {
 
 export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
   const global = yield* Global.Service
-  const exit = { epilogue: undefined as string | undefined, reason: undefined as unknown }
+  const exit = {
+    epilogue: undefined as string | undefined,
+    reason: undefined as unknown,
+    // Set by every shutdown path before the renderer is destroyed, so scoped
+    // cleanup can tell shutdown from navigation (see `Exit`).
+    exiting: false as boolean,
+  }
   const result = yield* Effect.scoped(
     Effect.gen(function* () {
       const renderer = yield* Effect.acquireRelease(
@@ -211,7 +217,17 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
       )
       yield* Effect.addFinalizer(() => Effect.sync(TuiAudio.dispose))
       const shutdown = yield* Deferred.make<unknown>()
-      const onSighup = () => destroyRenderer(renderer)
+      // Shared teardown for every shutdown path. 0.9.19 destroys synchronously,
+      // so scoped cleanup runs during `destroyRenderer`; `exiting` is set first
+      // so the session route keeps its epilogue instead of treating teardown as
+      // a navigation away. (Verified: the epilogue is *not* printed on SIGHUP
+      // either way — see the SIGHUP test — so this keeps the two paths
+      // consistent rather than restoring a lost hint.)
+      const teardown = () => {
+        exit.exiting = true
+        destroyRenderer(renderer)
+      }
+      const onSighup = () => teardown()
       yield* Effect.acquireRelease(
         Effect.sync(() => process.on("SIGHUP", onSighup)),
         () => Effect.sync(() => process.off("SIGHUP", onSighup)),
@@ -219,15 +235,10 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
       renderer.once("destroy", () => Deferred.doneUnsafe(shutdown, Effect.void))
       const pluginRuntime = createPluginRuntime()
 
-      // Mark shutdown on the exit function before tearing the tree down: 0.9.19
-      // destroys synchronously, so scoped cleanup (the session route clearing
-      // its epilogue) would otherwise run before the epilogue is read for the
-      // exit message. useExit() consumers read `exiting` off this same function.
       const exitFn: Exit = ((reason?: unknown) => {
         if (renderer.isDestroyed) return
         exit.reason = reason
-        exitFn.exiting = true
-        destroyRenderer(renderer)
+        teardown()
       }) as Exit
 
       yield* Effect.tryPromise(async () => {

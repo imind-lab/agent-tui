@@ -21,11 +21,20 @@
 //   GET /config/providers    → 200 []（ProviderConfig[] 合法 v1 形状）
 //   GET /explode             → 抛错（单帧异常隔离的测试靶子）
 //   其余                     → 404 {error:"not found", path}
+//
+// stdin 额外命令（非契约路由，只服务测试靶子）：
+//   {"kind":"replay"}        → 发一条 session.updated 事件帧（会话回放靶子）
+//   {"kind":"die"}           → 不回应答直接退出 exit 9（后端死亡靶子）
 
 import { writeSync } from "node:fs"
 
 const out = (s: string) => writeSync(1, s + "\n")
 const err = (s: string) => writeSync(2, s + "\n")
+
+/** opencode v1 事件帧形状（payload.{id,type,properties}）。 */
+function emitEvent(id: string, type: string, properties: unknown) {
+  out(JSON.stringify({ kind: "event", frame: { payload: { id, type, properties } } }))
+}
 
 function routeRest(method: string, path: string): { status: number; body: unknown } {
   switch (path) {
@@ -81,6 +90,18 @@ function handleLine(line: string) {
     case "quit":
       err("[direct] bye (quit)")
       process.exit(0)
+    case "replay":
+      // 会话回放靶子（契约：hello 后对每个恢复的会话回放 session.updated）。
+      // 真实后端在握手时一次性写完；stub 用这条命令模拟"稍后回放"，
+      // 好让传输层测试能在 subscribe 建立之后才检查回放帧。
+      emitEvent("evt-replay", "session.updated", { info: { id: "ses_replay" } })
+      break
+    case "die":
+      // 后端死亡靶子：不回任何应答直接退出（exit 9），让在飞请求只能靠
+      // 传输层的退出处理 reject，而不是等 stub 回 rest_reply。
+      err("[direct] bye (die)")
+      process.exit(9)
+      break
     default:
       break // 未知帧忽略
   }
@@ -104,11 +125,4 @@ process.stdin.on("end", () => {
 
 // hello 后立即发 server.connected（TUI 缺它界面停在初始渲染）。
 out(JSON.stringify({ kind: "hello", version: "2" }))
-out(
-  JSON.stringify({
-    kind: "event",
-    frame: {
-      payload: { id: "evt-stub-1", type: "server.connected", properties: {} },
-    },
-  }),
-)
+emitEvent("evt-stub-1", "server.connected", {})

@@ -197,6 +197,53 @@ test("logo ink fills its box (no blank band under the wordmark)", async () => {
   }
 })
 
+// The box height must track the renderer's LIVE cellAspectRatio, not a hard-coded
+// 2. Hard-coding it re-introduced the blank band on terminals whose cells are
+// not 2:1.
+//
+// The behavioural half below can only confirm the box matches the node's own
+// reported aspect — the test terminal has no pixel resolution, so the getter
+// returns the 2 fallback either way and cannot tell a hard-coded 2 from a live
+// read. The source assertion is what actually pins the fix; verified that the
+// memo is live by forcing a different aspect and watching the height change.
+test("logo box height tracks the renderable cellAspectRatio", async () => {
+  const width = 67
+  const app = await mountLogo(width)
+  try {
+    await app.renderOnce()
+    await Bun.sleep(300)
+    await app.renderOnce()
+    await app.flush()
+    const nodes: unknown[] = []
+    const walk = (node: unknown): void => {
+      if (!node || typeof node !== "object") return
+      nodes.push(node)
+      const kids = (node as { getChildren?: () => unknown[] }).getChildren?.()
+      if (Array.isArray(kids)) for (const kid of kids) walk(kid)
+    }
+    walk(app.renderer.root)
+    const imageNodes = nodes.filter(
+      (n): n is { height: number; cellAspectRatio: number; getFittedSize: (w: number, h: number) => { height: number } } =>
+        !!n &&
+        typeof n === "object" &&
+        typeof (n as { getFittedSize?: unknown }).getFittedSize === "function",
+    )
+    expect(imageNodes.length).toBe(1)
+    const node = imageNodes[0]!
+    // Derive the expected height from the node's OWN reported aspect ratio.
+    const displayAspect = (logoImage.width / logoImage.height) * node.cellAspectRatio
+    const expected = Math.max(1, Math.round(width / displayAspect))
+    expect(node.height).toBe(expected)
+  } finally {
+    app.renderer.destroy()
+  }
+
+  // Pin the source: the height memo must read the renderable's aspect, not a
+  // literal 2. (Without this, the behavioural check above passes either way.)
+  const source = await Bun.file(new URL("../../src/component/logo.tsx", import.meta.url)).text()
+  expect(source).toContain("node()?.cellAspectRatio")
+})
+
 // The home route keeps exactly one blank row between the wordmark's ink and the
 // prompt (user request, 2026-12-28: "距离又太近了，增加1行间距"). The spacer lives in
 // home.tsx between the logo box and the prompt box; assert it is present in the

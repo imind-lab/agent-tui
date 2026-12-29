@@ -48,12 +48,16 @@ export const AttachCommand = cmd({
     if (process.env.T32_DIRECT_BACKEND === "1") {
       const { createDirectTransport } = await import("../tui/direct")
       const transport = await createDirectTransport()
-      const { TuiConfig } = await import("@/config/tui")
-      const { Effect } = await import("effect")
-      const { run } = await import("../tui/layer")
-      const { createLegacyTuiPluginHost } = await import("../tui/plugin-host")
-      const config = await TuiConfig.get()
+      // Everything after the spawn sits inside the try/finally so a rejection
+      // (a corrupt tui.json failing TuiConfig.get(), a failing dynamic import)
+      // still reaps the backend. Outside it, the child was reparented rather
+      // than killed and kept holding MCP/TRACE32 resources.
       try {
+        const { TuiConfig } = await import("@/config/tui")
+        const { Effect } = await import("effect")
+        const { run } = await import("../tui/layer")
+        const { createLegacyTuiPluginHost } = await import("../tui/plugin-host")
+        const config = await TuiConfig.get()
         await Effect.runPromise(
           run({
             url: transport.url,

@@ -553,11 +553,21 @@ function generateMutedTextColor(bg: RGBA, isDark: boolean): RGBA {
   return RGBA.fromInts(grayValue, grayValue, grayValue)
 }
 
-export function generateSyntax(theme: Theme, owner?: NativeResourceOwner) {
-  return SyntaxStyle.fromTheme(getSyntaxRules(theme), owner!)
+// `owner` is required, not optional: SyntaxStyle.fromTheme throws at runtime
+// without a real resource owner, so an optional parameter plus a `!` assertion
+// would let a caller omit it, type-check clean, and crash on mount.
+export function generateSyntax(theme: Theme, owner: NativeResourceOwner) {
+  return SyntaxStyle.fromTheme(getSyntaxRules(theme), owner)
 }
 
-export function generateSubtleSyntax(theme: Theme, overrides?: SyntaxStyleOverrides, owner?: NativeResourceOwner) {
+export function generateSubtleSyntax(
+  theme: Theme,
+  overrides?: SyntaxStyleOverrides,
+  owner?: NativeResourceOwner,
+) {
+  if (!owner) {
+    throw new Error("generateSubtleSyntax requires a native resource owner")
+  }
   const rules = getSyntaxRules(theme)
   return SyntaxStyle.fromTheme(
     rules.map((rule) => {
@@ -580,7 +590,7 @@ export function generateSubtleSyntax(theme: Theme, overrides?: SyntaxStyleOverri
       }
       return rule
     }),
-    owner!,
+    owner,
   )
 }
 

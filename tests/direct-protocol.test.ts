@@ -258,4 +258,50 @@ describe("transport level: createDirectTransport + stub", () => {
     const log = readFileSync(logPath(), "utf8")
     expect(log).toContain("[direct] rest GET /session -> 200") // 审计行也走 stderr 通道
   })
+
+  test("会话回放：hello 后到达的 session.updated 事件帧经 events 送达", async () => {
+    // 契约：后端必须在握手后对每个恢复的会话回放 session.updated（真实后端在
+    // hello 之后立刻写完；stub 靠 {"kind":"replay"} 把它推迟到 subscribe 之后，
+    // 这样这条断言才真的在检查"事件帧走通传输层"而不是只检查启动帧）。
+    const transport = await makeTransport()
+    const seen: any[] = []
+    await transport.events.subscribe((ev: any) => seen.push(ev))
+    const child = (transport as any).child as { stdin: { write(s: string): boolean } } | undefined
+    expect(child, "传输层应能把 replay 命令喂给 stub（T32_BACKEND_BIN 指向 stub）").toBeDefined()
+    child!.stdin.write(JSON.stringify({ kind: "replay" }) + "\n")
+    await waitFor(() => seen.some((e) => e.payload?.type === "session.updated"), 3000, "session.updated 回放帧")
+    const hit = seen.find((e) => e.payload?.type === "session.updated")
+    expect(hit.payload.properties.info.id).toBe("ses_replay")
+    // 回放帧不抢在 server.connected 之前（hello → connected → 回放 的顺序契约）
+    expect(seen.findIndex((e) => e.payload?.type === "server.connected")).toBeLessThan(
+      seen.findIndex((e) => e.payload?.type === "session.updated"),
+    )
+  })
+
+  test("后端退出：在飞的 rest 请求立即 reject，不挂到 30s 超时", async () => {
+    // {"kind":"die"} 让 stub 不回任何应答直接退出（exit 9）：在飞请求只能靠
+    // 传输层的退出处理 reject。若退出处理漏了 reject，fetch 会挂满
+    // REST_TIMEOUT_MS（30s）才失败。
+    const transport = await makeTransport()
+    transport.child.stdin.write(JSON.stringify({ kind: "die" }) + "\n")
+    const inflight = transport.fetch(`${MARKER_URL}/session`).catch((e: unknown) => e)
+    const settled = await Promise.race([inflight, sleep(3000).then(() => "HUNG" as const)])
+    expect(settled, "后端退出后在飞请求应在 3s 内落定（而非挂满 30s 超时）").not.toBe("HUNG")
+    expect(settled).toBeInstanceOf(Error)
+    expect(String((settled as Error).message)).toContain("direct 后端已退出")
+  })
+
+  test("stdin 非法 UTF-8（GBK 字节）不打断帧流：坏行被忽略，后续请求仍应答", async () => {
+    // 契约（CLAUDE.md「直连协议契约」）：stdin 逐行 UTF-8 解码，坏字节以 U+FFFD
+    // 顶替，不抛异常、不断帧流。这里把 GBK 字节（"内程" 的 GBK 编码）直接写进
+    // 传输层子进程的 stdin —— 真实后端用 LossyLineReader 顶替坏字节，stub 用
+    // TextDecoder(fatal:false) 同样顶替；两边都不许崩，且后续 rest 必须照常应答。
+    const transport = await makeTransport()
+    const gbk = Buffer.from([0xc4, 0xda, 0xb3, 0xcc]) // GBK "内程"，非合法 UTF-8
+    transport.child.stdin.write(gbk)
+    transport.child.stdin.write("\n")
+    await sleep(100) // 让坏字节先进后端的解码器
+    const res = await transport.fetch(`${MARKER_URL}/session`)
+    expect(res.status, "坏字节之后的请求仍应正常应答").toBe(200)
+  })
 })

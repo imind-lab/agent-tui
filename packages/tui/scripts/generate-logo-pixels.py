@@ -93,9 +93,14 @@ def render_image() -> Image.Image:
         fill=(*RIGHT_RGB, 255),
         font=font,
     )
-    canvas = canvas.crop(canvas.getbbox())
-    if canvas is None:
+    # Check the bbox BEFORE cropping: Pillow's crop(None) returns the full
+    # image, not None, so `if canvas is None` after the crop could never fire
+    # and a font that renders nothing would silently overwrite a good logo
+    # with an all-transparent one.
+    bbox = canvas.getbbox()
+    if bbox is None:
         raise SystemExit("font render produced empty image")
+    canvas = canvas.crop(bbox)
     # BOX (area-average) downsampling keeps each terminal cell a clean block of
     # one color; LANCZOS ringing would speckle the half-block glyphs.
     return canvas.resize((COLS, HEIGHT), Image.BOX)
