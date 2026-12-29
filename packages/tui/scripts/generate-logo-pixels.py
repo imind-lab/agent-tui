@@ -1,14 +1,19 @@
-"""Generate the ImindDebugger home logo as a true-color PNG + terminal pixel asset.
+"""Generate the ImindDebugger home logo as a true-color PNG + terminal image asset.
 
-Renders "IMIND" + "DEBUGER" with PIL (system font) at high resolution, saves a
-real PNG (`logo.png`, the canonical image), downsamples it to terminal cells
-(2 sub-rows per cell, so a cell can be painted with a top/bottom half block),
-and writes `src/logo-pixels.ts` exporting `logoImage`:
+Renders the two-tone wordmark "Imind" (cool blue) + "Debugger" (warm orange)
+with PIL at high resolution, saves a real PNG (`logo.png`, the canonical
+image), downsamples it to a terminal-cell RGBA grid, and writes
+`src/logo-pixels.ts` exporting `logoImage`:
 
   logoImage = { width, height, data }   # data: RGBA8 bytes, row-major, width*height*4
 
-The component paints each cell as a true-color half-block (▀/█/▄), so the
-rendered logo is the PNG's actual content, not a font-thresholded glyph soup.
+The component feeds that grid to @opentui/core's `ImageRenderable` via
+`NativeImage.fromRgba`, with `protocol: "auto"`: image-capable terminals
+(Kitty / Sixel) display the PNG itself, and terminals without an image
+protocol fall back to the renderer's full-cell true-color block rendering
+(U+2580..U+259F). The 0.4.5-era half-block (▀/█/▄) FrameBufferRenderable
+hack this script used to target is retired — 0.9.19 renders true-color
+images natively.
 
 Usage:
   python3 scripts/generate-logo-pixels.py             # write logo.png + src/logo-pixels.ts
@@ -52,8 +57,9 @@ HEADER = '''/**
  * 首页 logo：ImindDebugger 字标的真彩色像素数据（由 scripts/generate-logo-pixels.py 生成）。
  *
  * 数据是 logo.png 降采样到终端格后的 RGBA8 字节（行优先，width*height*4）。
- * 每个终端格占 2 个亚行，组件把每格画成真彩色半块字符（▀/█/▄），
- * 因此首页显示的就是这张 PNG 的实际内容，而不是字体阈值化的字符画。
+ * 组件把这份网格经 NativeImage.fromRgba 交给 @opentui/core 的 ImageRenderable，
+ * protocol="auto"：支持图像协议的终端（Kitty / Sixel）直接显示 PNG 本身，
+ * 不支持的终端回退到渲染器的整格真彩色块绘制（U+2580..U+259F）。
  * 重新生成：cd packages/tui && python3 scripts/generate-logo-pixels.py
  */
 
@@ -102,7 +108,8 @@ def render_image() -> Image.Image:
         raise SystemExit("font render produced empty image")
     canvas = canvas.crop(bbox)
     # BOX (area-average) downsampling keeps each terminal cell a clean block of
-    # one color; LANCZOS ringing would speckle the half-block glyphs.
+    # one color; LANCZOS ringing would speckle the rendered image with stray
+    # pixels that survive into every terminal that displays it.
     return canvas.resize((COLS, HEIGHT), Image.BOX)
 
 

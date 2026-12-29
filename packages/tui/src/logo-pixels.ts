@@ -2,8 +2,9 @@
  * 首页 logo：ImindDebugger 字标的真彩色像素数据（由 scripts/generate-logo-pixels.py 生成）。
  *
  * 数据是 logo.png 降采样到终端格后的 RGBA8 字节（行优先，width*height*4）。
- * 每个终端格占 2 个亚行，组件把每格画成真彩色半块字符（▀/█/▄），
- * 因此首页显示的就是这张 PNG 的实际内容，而不是字体阈值化的字符画。
+ * 组件把这份网格经 NativeImage.fromRgba 交给 @opentui/core 的 ImageRenderable，
+ * protocol="auto"：支持图像协议的终端（Kitty / Sixel）直接显示 PNG 本身，
+ * 不支持的终端回退到渲染器的整格真彩色块绘制（U+2580..U+259F）。
  * 重新生成：cd packages/tui && python3 scripts/generate-logo-pixels.py
  */
 
