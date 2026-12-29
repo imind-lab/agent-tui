@@ -316,7 +316,7 @@ quit 优雅退出）。
 bun build --target bun src/index.ts --outdir /tmp/agent-tui-build \
   --external "@opentui/core-darwin-*" --external "@opentui/core-linux-*" \
   --external "@opentui/core-win32-*" --cwd packages/opencode
-# 预期：Bundled 1400 modules, 0 errors
+# 预期：Bundled 1405 modules, 0 errors
 ```
 
 ## License
