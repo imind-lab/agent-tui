@@ -1,5 +1,6 @@
 /** @jsxImportSource @opentui/solid */
 import { expect, test } from "bun:test"
+import { NativeImage } from "@opentui/core"
 import { testRender } from "@opentui/solid"
 import { mkdir } from "node:fs/promises"
 import path from "node:path"
@@ -196,8 +197,13 @@ test("logo stays an ImageRenderable image, not the half-block fallback", async (
     const node = imageNodes[0]!
     // The source is a NativeImage built from the generator's grid, i.e.
     // NativeImage.fromRgba's product — not a frame buffer of half-block
-    // characters. (Matched structurally: the bundle renames the class, so an
-    // `instanceof` or a constructor-name check would pin the minifier instead.)
+    // characters. Two independent checks, because they fail differently:
+    //   - instanceof pins the identity (a same-sized image decoded by some other
+    //     route is not the generator's grid).
+    //   - the info() geometry pins what was handed in.
+    // (A `constructor.name` string compare would NOT work here: the bundle
+    // renames the class to "NativeImage2". `instanceof` is unaffected.)
+    expect(node.source).toBeInstanceOf(NativeImage)
     const sourceInfo = node.source!.info()
     expect(sourceInfo.width).toBe(logoImage.width)
     expect(sourceInfo.height).toBe(logoImage.height)
@@ -217,9 +223,10 @@ test("logo stays an ImageRenderable image, not the half-block fallback", async (
   // And the component must not be wired back to the legacy half-block wordmarks.
   // `logo.ts` still exists for the BgPulse animation (it exports `go`), so the
   // guard is the import of the half-block wordmark binding, not the file's
-  // existence. Matches both the historical `logo` and `logoWordmark` names.
+  // existence. Matches both the historical `logo` and `logoWordmark` names, and
+  // either quote style.
   const source = await Bun.file(new URL("../../src/component/logo.tsx", import.meta.url)).text()
-  expect(source).not.toMatch(/from\s*"\.\.\/logo"[^;\n]*;?\s*$/m)
+  expect(source).not.toMatch(/from\s*["']\.\.\/logo["'][^;\n]*;?\s*$/m)
 })
 
 // The wordmark's ink must fill its box top-to-bottom: ImageRenderable centers
