@@ -12,6 +12,9 @@
 //
 // 运行（agent-tui 根目录；根 bunfig 的 [test] root 守卫要求 ./ 前缀）：
 //   bun test ./scripts/classify-fork-diff.test.ts
+// 等价写法：`cd scripts && bun test`（在 scripts/ 里跑时根 bunfig 的 root 守卫
+// 不生效，无需 ./ 前缀，且会连 reachability.test.ts 一起跑）。两种形式都成立，
+// README 的「分类清单」一节记的是门禁 CLI，测试这两种跑法都记在这里。
 
 import { expect, test } from "bun:test"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
